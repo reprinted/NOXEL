@@ -74,6 +74,79 @@ public static class DisplayTopology
         return r == 0 ? MonitorControlResult.Ok("Display disconnected.") : MonitorControlResult.Fail(Describe("disconnect the display", r));
     }
 
+    /// <summary>
+    /// Makes a display the primary (main) display: every desktop position is shifted so this display's top-left
+    /// corner becomes 0,0, which is how Windows defines the primary. Nothing else changes (modes, rotation, which
+    /// displays are on). Applied without saving until the user keeps it.
+    /// </summary>
+    public static MonitorControlResult SetPrimary(MonitorInfo display, Snapshot current)
+    {
+        int pi = Array.FindIndex(current.Paths, p => IsTarget(p, display) && (p.flags & DisplayConfigApi.DISPLAYCONFIG_PATH_ACTIVE) != 0);
+        if (pi < 0) return MonitorControlResult.Fail("This display is not on the desktop right now.");
+        uint si = current.Paths[pi].sourceInfo.modeInfoIdx;
+        if (si >= current.Modes.Length || current.Modes[si].infoType != DISPLAYCONFIG_MODE_INFO.TypeSource)
+            return MonitorControlResult.Fail("Windows didn't report this display's desktop position.");
+        int dx = current.Modes[si].sourcePositionX, dy = current.Modes[si].sourcePositionY;
+        if (dx == 0 && dy == 0) return MonitorControlResult.Ok("This is already the main display.");
+
+        var modes = (DISPLAYCONFIG_MODE_INFO[])current.Modes.Clone();
+        var shifted = DisplayLayout.Shift(modes.Where(m => m.infoType == DISPLAYCONFIG_MODE_INFO.TypeSource)
+                                               .Select(m => (m.sourcePositionX, m.sourcePositionY)).ToList(), dx, dy);
+        for (int i = 0, k = 0; i < modes.Length; i++)
+        {
+            if (modes[i].infoType != DISPLAYCONFIG_MODE_INFO.TypeSource) continue;
+            (modes[i].sourcePositionX, modes[i].sourcePositionY) = shifted[k++];
+        }
+        int r = Apply(current.Paths, modes, SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
+        Log.Info($"Set primary {display.FriendlyName} target {display.TargetId} (shift {-dx},{-dy}) -> {r}");
+        return r == 0 ? MonitorControlResult.Ok($"{display.FriendlyName} is now the main display.") : MonitorControlResult.Fail(Describe("change the main display", r));
+    }
+
+    /// <summary>
+    /// Moves displays on the desktop (the arrangement). Positions are desktop pixels and must already be valid
+    /// (touching, not overlapping, primary at 0,0); Windows validates them again. Applied without saving.
+    /// </summary>
+    public static MonitorControlResult SetPositions(IReadOnlyDictionary<(long Adapter, uint Target), (int X, int Y)> positions, Snapshot current)
+    {
+        var modes = (DISPLAYCONFIG_MODE_INFO[])current.Modes.Clone();
+        int moved = 0;
+        foreach (var p in current.Paths)
+        {
+            if ((p.flags & DisplayConfigApi.DISPLAYCONFIG_PATH_ACTIVE) == 0) continue;
+            if (!positions.TryGetValue((DisplayService.Pack(p.targetInfo.adapterId), p.targetInfo.id), out var pos)) continue;
+            uint si = p.sourceInfo.modeInfoIdx;
+            if (si >= modes.Length || modes[si].infoType != DISPLAYCONFIG_MODE_INFO.TypeSource) continue;
+            modes[si].sourcePositionX = pos.X;
+            modes[si].sourcePositionY = pos.Y;
+            moved++;
+        }
+        if (moved == 0) return MonitorControlResult.Fail("None of these displays are on the desktop right now.");
+        int r = Apply(current.Paths, modes, SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
+        Log.Info($"Set positions ({moved} displays) -> {r}");
+        return r == 0 ? MonitorControlResult.Ok("Arrangement applied.") : MonitorControlResult.Fail(Describe("arrange the displays", r));
+    }
+
+    /// <summary>
+    /// Sets how a display scales a non-native mode: 4 = keep aspect ratio (DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX),
+    /// 3 = stretch, 2 = centered, 128 = driver preferred. Validated first; saved only when <paramref name="save"/>.
+    /// </summary>
+    public static MonitorControlResult SetScaling(MonitorInfo display, uint ccdScaling, bool save)
+    {
+        Snapshot s;
+        try { s = Capture(); } catch (Exception ex) { return MonitorControlResult.Fail("NOXEL couldn't read the display layout: " + ex.Message); }
+        var paths = (DISPLAYCONFIG_PATH_INFO[])s.Paths.Clone();
+        int n = 0;
+        for (int i = 0; i < paths.Length; i++)
+            if (IsTarget(paths[i], display)) { paths[i].targetInfo.scaling = ccdScaling; n++; }
+        if (n == 0) return MonitorControlResult.Fail("This display is not on the desktop right now.");
+        uint flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | (save ? SDC_SAVE_TO_DATABASE : 0);
+        int r = Apply(paths, s.Modes, flags);
+        Log.Info($"Set scaling {ccdScaling} on {display.FriendlyName} (save={save}) -> {r}");
+        return r == 0 ? MonitorControlResult.Ok("Scaling set.") : MonitorControlResult.Fail(Describe("set the scaling", r));
+    }
+
+    public const uint ScalingKeepAspect = 4;
+
     /// <summary>Puts a connected but inactive display back on the desktop, extending it next to the others.</summary>
     public static MonitorControlResult Reconnect(MonitorInfo display)
     {

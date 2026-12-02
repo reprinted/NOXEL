@@ -9,6 +9,7 @@ using Noxel.App.Services;
 using Noxel.App.ViewModels;
 using Noxel.Core.Display;
 using Noxel.Core.Hotkeys;
+using Noxel.Core.Infrastructure;
 using Noxel.Core.Settings;
 
 namespace Noxel.App.Views;
@@ -54,6 +55,7 @@ public sealed partial class DisplayPage : Page
                 ResGrid.ItemsSource = null;
                 return;
             }
+            _ = LoadSavedCustomAsync();
             CurText.Text = $"{_m.Current.Width}×{_m.Current.Height}";
             CurHzText.Text = _m.CurrentRefreshText;
             NativeText.Text = _m.HasPreferred ? $"{_m.PreferredWidth}×{_m.PreferredHeight}" : "Unknown";
@@ -181,7 +183,7 @@ public sealed partial class DisplayPage : Page
         ApplyButton.IsEnabled = false;
         try
         {
-            var scaling = ScalingBox.SelectedIndex switch { 1 => GpuScaling.DriverDefault, 2 => GpuScaling.Stretch, 3 => GpuScaling.Center, _ => GpuScaling.DontChange };
+            var scaling = ScalingBox.SelectedIndex switch { 1 => GpuScaling.DriverDefault, 2 => GpuScaling.Stretch, 3 => GpuScaling.Center, 4 => GpuScaling.KeepAspect, _ => GpuScaling.DontChange };
             await _c.ApplyModeAsync(_m, new DisplayMode(_selected.Width, _selected.Height, r.Hz), scaling, forceConfirm: true);
         }
         finally
@@ -244,7 +246,7 @@ public sealed partial class DisplayPage : Page
         StretchedHzBox.SelectedIndex = sg is null || s.StretchedMode is null || s.StretchedMode.RefreshHz == 0 ? 0 : 1 + sg.RefreshRates.ToList().IndexOf(s.StretchedMode.RefreshHz);
         if (StretchedHzBox.SelectedIndex < 0) StretchedHzBox.SelectedIndex = 0;
         StretchedHzBox.IsEnabled = sg is not null;
-        StretchedScalingBox.SelectedIndex = s.StretchedScaling switch { GpuScaling.DriverDefault => 1, GpuScaling.Stretch => 2, GpuScaling.Center => 3, _ => 0 };
+        StretchedScalingBox.SelectedIndex = s.StretchedScaling switch { GpuScaling.DriverDefault => 1, GpuScaling.Stretch => 2, GpuScaling.Center => 3, GpuScaling.KeepAspect => 4, _ => 0 };
         StretchedScalingBox.IsEnabled = sg is not null;
 
         var tm = _c.ToggleMonitor;
@@ -273,7 +275,7 @@ public sealed partial class DisplayPage : Page
                 hz = old.RefreshHz;
             s.StretchedMode = new StoredMode { Width = g.Width, Height = g.Height, RefreshHz = hz };
         }
-        s.StretchedScaling = StretchedScalingBox.SelectedIndex switch { 1 => GpuScaling.DriverDefault, 2 => GpuScaling.Stretch, 3 => GpuScaling.Center, _ => GpuScaling.DontChange };
+        s.StretchedScaling = StretchedScalingBox.SelectedIndex switch { 1 => GpuScaling.DriverDefault, 2 => GpuScaling.Stretch, 3 => GpuScaling.Center, 4 => GpuScaling.KeepAspect, _ => GpuScaling.DontChange };
         _c.SaveSoon();
         _c.UpdateTray();
         _updating = true;
@@ -289,7 +291,13 @@ public sealed partial class DisplayPage : Page
         if (e.Key == global::Windows.System.VirtualKey.Enter) { OnCustomFind(sender, e); e.Handled = true; }
     }
 
-    private void OnCustomFind(object sender, RoutedEventArgs e)
+    private bool IsNvidia => _m?.AdapterName.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    /// Custom resolution box: a mode the driver offers is applied at once (with Keep/Revert); one it doesn't offer is
+    /// created on NVIDIA (within the monitor's declared limits) and tried the same way.
+    /// </summary>
+    private async void OnCustomFind(object sender, RoutedEventArgs e)
     {
         if (_m is null) return;
         if (!ResolutionParser.TryParse(CustomBox.Text, out int w, out int h, out int hz))
@@ -298,31 +306,120 @@ public sealed partial class DisplayPage : Page
             return;
         }
         var g = _m.FindResolution(w, h);
-        if (g is null)
+        if (g is not null && (hz <= 0 || g.RefreshRates.Contains(hz)))
+        {
+            int rate = hz > 0 ? hz : g.MaxRefresh;
+            CustomResult.Text = $"Applying {w}×{h} at {rate} Hz…";
+            _updating = true; SearchBox.Text = ""; AspectBox.SelectedIndex = 0; _updating = false;
+            ApplyFilter();
+            _wantedHz = rate;
+            SelectResolution(w, h);
+            var outcome = await _c.ApplyModeAsync(_m, new DisplayMode(w, h, rate), GpuScaling.DontChange, forceConfirm: true);
+            CustomResult.Text = outcome.Message;
+            return;
+        }
+        if (!IsNvidia)
         {
             var aspect = (double)w / h;
             var near = _m.Resolutions.OrderBy(x => Math.Abs((double)x.Width / x.Height - aspect) * 4 + Math.Abs(x.Width * x.Height - w * h) / (double)(w * h)).Take(3).Select(x => x.Text);
-            CustomResult.Text = $"{w}×{h} isn't offered by the driver for {_m.FriendlyName}. Closest available: {string.Join(", ", near)}.";
+            CustomResult.Text = g is null
+                ? $"{w}×{h} isn't offered by the driver for {_m.FriendlyName}. Closest available: {string.Join(", ", near)}."
+                : $"{w}×{h} is available, but not at {hz} Hz. Supported: {string.Join(", ", g.RefreshRates)} Hz.";
             return;
         }
-        _updating = true;
-        SearchBox.Text = "";
-        AspectBox.SelectedIndex = 0;
-        _updating = false;
-        ApplyFilter();
-        if (hz > 0) _wantedHz = hz;
-        HzBox.SelectedItem = null;
-        SelectResolution(w, h);
-        if (hz > 0 && !g.RefreshRates.Contains(hz))
-            CustomResult.Text = $"{w}×{h} is available, but not at {hz} Hz. Supported: {string.Join(", ", g.RefreshRates)} Hz.";
-        else
-            CustomResult.Text = $"{w}×{h} is available (up to {g.MaxRefresh} Hz). It's selected above — press Apply.";
+        await CreateCustomAsync(w, h, hz);
+    }
+
+    private async Task CreateCustomAsync(int w, int h, int hz)
+    {
+        if (_m is null) return;
+        if (_c.Changes.Pending is not null) { CustomResult.Text = "Finish the display change that's waiting for Keep or Revert first."; return; }
+        var m = _m;
+        var all = _c.Monitors;
+        CustomApplyButton.IsEnabled = false;
+        CustomResult.Text = $"Creating {w}×{h}…";
+        try
+        {
+            var (plan, why) = await Task.Run(() => CustomResolutionService.Check(m, all, w, h, hz));
+            if (plan is null) { CustomResult.Text = why ?? "This mode can't be created."; return; }
+            var (result, pending) = await Task.Run(() => CustomResolutionService.Try(plan));
+            if (pending is null) { CustomResult.Text = result.Message; return; }
+            int left = CustomResolutionService.ConfirmSeconds;
+            var how = plan.GpuScaled
+                ? $" The monitor gets {plan.Timing.HVisible}×{plan.Timing.VVisible} and the graphics card scales the desktop."
+                : "";
+            var (content, setSeconds) = Dialogs.CountdownContent(
+                $"{m.FriendlyName} is trying {plan.Width}×{plan.Height} at {plan.RefreshHz} Hz ({plan.PixelClockMHz:0.#} MHz, within what it declares).{how} Do nothing to go back.");
+            setSeconds(left);
+            var d = Dialogs.Create(XamlRoot, ActualTheme, "Keep this custom resolution?", content, "Keep", "Revert");
+            var timer = DispatcherQueue.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(1);
+            timer.Tick += (_, _) => { left--; if (left <= 0) { timer.Stop(); d.Hide(); } else setSeconds(left); };
+            timer.Start();
+            var answer = await d.ShowSafeAsync();
+            timer.Stop();
+            bool keep = answer == ContentDialogResult.Primary && left > 0;
+            var final = await Task.Run(() => keep ? pending.Keep() : pending.Revert());
+            ConfigHistory.Shared.Add(new HistoryEntry
+            {
+                Kind = keep && final.Success ? HistoryKind.DisplayKept : HistoryKind.DisplayReverted, MonitorId = m.StableId, Monitor = m.FriendlyName,
+                Summary = keep && final.Success ? $"{m.FriendlyName}: created and kept custom {plan.Width}×{plan.Height} at {plan.RefreshHz} Hz."
+                                                : $"{m.FriendlyName}: custom {plan.Width}×{plan.Height} at {plan.RefreshHz} Hz was not kept.",
+            });
+            CustomResult.Text = final.Message;
+            _c.Raise("Custom resolution", final.Message, final.Success ? NoticeKind.Success : NoticeKind.Error);
+            _c.RefreshMonitors();
+        }
+        catch (Exception ex) { Log.Error("Custom resolution", ex); CustomResult.Text = "Something went wrong: " + ex.Message; }
+        finally { CustomApplyButton.IsEnabled = true; }
+    }
+
+    /// <summary>The custom resolutions saved in the NVIDIA driver for the selected display, each with Remove.</summary>
+    private async Task LoadSavedCustomAsync()
+    {
+        CustomSaved.Children.Clear();
+        CustomSaved.Visibility = Visibility.Collapsed;
+        if (_m is not { } m || !IsNvidia) return;
+        string? err = null;
+        var saved = await Task.Run(() => CustomResolutionService.ListSaved(m, out err));
+        if (!ReferenceEquals(m, _m) || saved.Count == 0) return;
+        var res = Application.Current.Resources;
+        CustomSaved.Children.Add(new TextBlock { Text = "SAVED CUSTOM RESOLUTIONS", Style = (Style)res["SectionLabel"] });
+        foreach (var item in saved)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bool scaled = item.Raw.timing.HVisible != item.Width || item.Raw.timing.VVisible != item.Height;
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{item.Width}×{item.Height} at {item.RefreshHz:0.##} Hz" + (scaled ? $" · scaled from {item.Raw.timing.HVisible}×{item.Raw.timing.VVisible}" : ""),
+                Style = (Style)res["BodyText"], VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            });
+            var remove = new Button { Content = "Remove" };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, $"Remove {item.Width}×{item.Height} at {item.RefreshHz:0.##} Hz");
+            remove.Click += async (_, _) =>
+            {
+                if (!await Dialogs.ConfirmDestructiveAsync(XamlRoot, ActualTheme, $"Remove {item.Width}×{item.Height} at {item.RefreshHz:0.##} Hz?",
+                        "It is deleted from the NVIDIA driver's custom resolutions for this monitor. You can create it again any time.", "Remove"))
+                    return;
+                var r = await Task.Run(() => CustomResolutionService.Remove(m, item));
+                CustomResult.Text = r.Message;
+                if (r.Success) ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.MonitorControl, MonitorId = m.StableId, Monitor = m.FriendlyName, Summary = $"{m.FriendlyName}: {r.Message}" });
+                _c.RefreshMonitors();
+            };
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(remove);
+            CustomSaved.Children.Add(row);
+        }
+        CustomSaved.Visibility = Visibility.Visible;
     }
 
     private static string ScalingName(GpuScaling s) => s switch
     {
         GpuScaling.Stretch => "stretch to fill",
         GpuScaling.Center => "centered",
+        GpuScaling.KeepAspect => "keep aspect ratio",
         _ => "driver / monitor default",
     };
 

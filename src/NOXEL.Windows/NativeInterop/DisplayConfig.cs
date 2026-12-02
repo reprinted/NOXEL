@@ -48,13 +48,22 @@ public struct DISPLAYCONFIG_PATH_INFO
     public uint flags;
 }
 
-/// <summary>Opaque 64-byte mode record; NOXEL only needs to round-trip it.</summary>
+/// <summary>
+/// 64-byte mode record, round-tripped as is. For source modes (infoType 1) the documented DISPLAYCONFIG_SOURCE_MODE
+/// fields are exposed: size and the desktop position (the primary display is the source at 0,0).
+/// </summary>
 [StructLayout(LayoutKind.Explicit, Size = 64)]
 public struct DISPLAYCONFIG_MODE_INFO
 {
+    public const uint TypeSource = 1;
     [FieldOffset(0)] public uint infoType;
     [FieldOffset(4)] public uint id;
     [FieldOffset(8)] public LUID adapterId;
+    [FieldOffset(16)] public uint sourceWidth;
+    [FieldOffset(20)] public uint sourceHeight;
+    [FieldOffset(24)] public uint sourcePixelFormat;
+    [FieldOffset(28)] public int sourcePositionX;
+    [FieldOffset(32)] public int sourcePositionY;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -106,6 +115,14 @@ public struct DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO
     public uint bitsPerColorChannel;
 }
 
+/// <summary>DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE: bit 0 of value = enableAdvancedColor (HDR on).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE
+{
+    public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    public uint value;
+}
+
 public static class DisplayConfigApi
 {
     public const uint QDC_ALL_PATHS = 0x1;
@@ -115,6 +132,7 @@ public static class DisplayConfigApi
     public const uint GET_TARGET_NAME = 2;
     public const uint GET_TARGET_PREFERRED_MODE = 3;
     public const uint GET_ADVANCED_COLOR_INFO = 9;
+    public const uint SET_ADVANCED_COLOR_STATE = 10;
 
     public const uint DISPLAYCONFIG_PATH_ACTIVE = 0x1;
 
@@ -132,6 +150,14 @@ public static class DisplayConfigApi
     public static unsafe int Get<T>(ref T request) where T : unmanaged
     {
         fixed (T* p = &request) return DisplayConfigGetDeviceInfo((DISPLAYCONFIG_DEVICE_INFO_HEADER*)p);
+    }
+
+    [DllImport("user32.dll")]
+    public static extern unsafe int DisplayConfigSetDeviceInfo(DISPLAYCONFIG_DEVICE_INFO_HEADER* request);
+
+    public static unsafe int Set<T>(ref T request) where T : unmanaged
+    {
+        fixed (T* p = &request) return DisplayConfigSetDeviceInfo((DISPLAYCONFIG_DEVICE_INFO_HEADER*)p);
     }
 
     public static unsafe string Str(ushort* p, int max)

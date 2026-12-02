@@ -213,9 +213,34 @@ public partial class App : Application
     private void OnPendingDisplayChange(PendingDisplayChange p)
     {
         _confirm?.Close();
+        // NOXEL's window is open: the same in-window dialog as every other Keep / Go back prompt.
+        if (_main is { } main && main.AppWindow.IsVisible && main.Content?.XamlRoot is not null && !Dialogs.IsOpen
+            && main.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized })
+        {
+            _ = ConfirmInMainWindowAsync(main, p);
+            return;
+        }
+        // Otherwise (hotkey, tray, compact view) a small topmost window, so the prompt is always visible.
         _confirm = new ConfirmDisplayWindow(p);
         _confirm.Closed += (_, _) => _confirm = null;
         _confirm.ShowCentered();
+    }
+
+    private async Task ConfirmInMainWindowAsync(MainWindow main, PendingDisplayChange p)
+    {
+        var (content, setSeconds) = Dialogs.CountdownContent(ConfirmDisplayWindow.DescribeChange(p));
+        setSeconds(p.SecondsLeft);
+        var d = Dialogs.Create(main.Content.XamlRoot, ((FrameworkElement)main.Content).ActualTheme, "Keep these display settings?", content, "Keep", "Revert");
+        void Tick() => _ui.TryEnqueue(() => setSeconds(p.SecondsLeft));
+        void Ended(PendingDisplayChange ended, ChangeDecision _) { if (ReferenceEquals(ended, p)) _ui.TryEnqueue(d.Hide); }
+        p.Tick += Tick;
+        Controller!.Changes.PendingEnded += Ended;
+        var answer = await d.ShowSafeAsync();
+        p.Tick -= Tick;
+        Controller.Changes.PendingEnded -= Ended;
+        // Closed by the countdown (already resolved) or by a button: anything but Keep goes back.
+        if (ReferenceEquals(Controller.Changes.Pending, p))
+            await Controller.Changes.ResolveAsync(answer == ContentDialogResult.Primary ? ChangeDecision.Keep : ChangeDecision.Revert);
     }
 
     // ------------------------------------------------------------ exit

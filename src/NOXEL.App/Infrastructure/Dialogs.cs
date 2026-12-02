@@ -94,6 +94,23 @@ public static class Dialogs
     /// Shows the dialog unless another one is already open (WinUI allows only one, and a second ShowAsync from an
     /// async handler ends the process without reaching the crash handler). Returns None when it wasn't shown.
     /// </summary>
+    /// <summary>True while a NOXEL dialog is showing (only one can show at a time).</summary>
+    public static bool IsOpen => _open is not null;
+
+    /// <summary>
+    /// Body of every Keep / Go back prompt: "Undoing in N seconds." and a hint underneath. Shared so all of them
+    /// look exactly alike. Call the returned action with the seconds left.
+    /// </summary>
+    public static (FrameworkElement Content, Action<int> SetSeconds) CountdownContent(string hint)
+    {
+        var res = Application.Current.Resources;
+        var count = new TextBlock { Style = (Style)res["BodyText"] };
+        var panel = new StackPanel { Spacing = 8, MaxWidth = 420 };
+        panel.Children.Add(count);
+        panel.Children.Add(new TextBlock { Text = hint, Style = (Style)res["MutedText"], TextWrapping = TextWrapping.Wrap });
+        return (panel, left => count.Text = left == 1 ? "Undoing in 1 second." : $"Undoing in {Math.Max(0, left)} seconds.");
+    }
+
     public static async Task<ContentDialogResult> ShowSafeAsync(this ContentDialog d)
     {
         if (_open is not null) return ContentDialogResult.None;

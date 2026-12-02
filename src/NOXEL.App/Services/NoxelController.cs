@@ -100,8 +100,11 @@ public sealed class NoxelController
             // A Monitor Control "Disconnect display" that was never confirmed (NOXEL closed or crashed meanwhile).
             if (MonitorControlService.RecoverPendingLayout() is { } layout)
                 displayRecovery = (displayRecovery is null ? "" : displayRecovery + " ") + (layout.Success
-                    ? "A display NOXEL had disconnected without your confirmation was put back."
+                    ? "A display layout change you hadn't confirmed was undone."
                     : layout.Message);
+            // An HDR switch that was never confirmed.
+            if (HdrService.RecoverPending() is { } hdr)
+                displayRecovery = (displayRecovery is null ? "" : displayRecovery + " ") + hdr.Message;
             Presets.Load();
             Host = new NativeHost();
             Monitors = Display.Enumerate();
@@ -649,6 +652,7 @@ public sealed class NoxelController
             try { reverted = Changes?.EmergencyRevert() == true; } catch (Exception ex) { Log.Error("Emergency: pending change", ex); }
             try { modes = EmergencyReset.RestoreSavedModes(Display); } catch (Exception ex) { Log.Error("Emergency: saved modes", ex); }
             try { MonitorControlService.RecoverPendingLayout(); } catch (Exception ex) { Log.Error("Emergency: layout", ex); }
+            try { HdrService.RecoverPending(); } catch (Exception ex) { Log.Error("Emergency: HDR", ex); }
             // Colors: vibrance and ramps restore on this thread; the matrix needs the host thread, so cap the wait.
             try { if (Color is { } c) Task.Run(c.Disable).Wait(TimeSpan.FromSeconds(4)); } catch (Exception ex) { Log.Error("Emergency: colors", ex); }
             var summary = "Colors back to original" + (reverted ? ", the unconfirmed display change reverted" : "") + (modes > 0 ? $", {modes} display{(modes == 1 ? "" : "s")} back to the saved mode" : "") + ".";

@@ -25,7 +25,7 @@ public static class MonitorControlService
     private const string HelperSwitch = "--monitor-device";
 
     private static string WorkDir => Path.Combine(AppPaths.Root, "monitor-control");
-    private static string PendingLayoutFile => Path.Combine(WorkDir, "pending-layout.bin");
+    internal static string PendingLayoutFile => Path.Combine(WorkDir, "pending-layout.bin");
 
     public static bool IsElevated
     {
@@ -179,6 +179,39 @@ public static class MonitorControlService
     public static (MonitorControlResult Result, PendingLayout? Pending) Disconnect(MonitorInfo display, IReadOnlyList<MonitorInfo> displays)
     {
         if (MonitorControl.WhyNotDisconnect(display, displays) is { } why) return (MonitorControlResult.Fail(why), null);
+        return ChangeLayout(before => DisplayTopology.Disconnect(display, before));
+    }
+
+    /// <summary>Makes a display the main (primary) display, pending Keep like a disconnect.</summary>
+    public static (MonitorControlResult Result, PendingLayout? Pending) SetPrimary(MonitorInfo display, IReadOnlyList<MonitorInfo> displays)
+    {
+        if (DisplayLayout.WhyNotPrimary(display, displays) is { } why) return (MonitorControlResult.Fail(why), null);
+        if (display.IsPrimary) return (MonitorControlResult.Ok($"{display.FriendlyName} is already the main display."), null);
+        return ChangeLayout(before => DisplayTopology.SetPrimary(display, before));
+    }
+
+    /// <summary>
+    /// Moves displays to new desktop positions (Monitor Control › Arrangement). The arrangement is checked first
+    /// (no overlaps, every display attached) and shifted so the primary stays at 0,0.
+    /// </summary>
+    public static (MonitorControlResult Result, PendingLayout? Pending) SetArrangement(IReadOnlyList<(MonitorInfo Display, int X, int Y)> placed)
+    {
+        var rects = placed.Select(p => new LayoutRect(p.Display.StableId, p.Display.FriendlyName, p.X, p.Y, p.Display.Current.Width, p.Display.Current.Height)).ToList();
+        if (DisplayLayout.WhyInvalid(rects) is { } why) return (MonitorControlResult.Fail(why), null);
+        int primary = Math.Max(0, placed.ToList().FindIndex(p => p.Display.IsPrimary));
+        var normal = DisplayLayout.Normalize(rects, primary);
+        var map = new Dictionary<(long, uint), (int, int)>();
+        for (int i = 0; i < placed.Count; i++) map[(placed[i].Display.TargetAdapter, placed[i].Display.TargetId)] = (normal[i].X, normal[i].Y);
+        return ChangeLayout(before => DisplayTopology.SetPositions(map, before));
+    }
+
+    /// <summary>
+    /// Every layout change goes through here: capture the layout, write it to the recovery journal (nothing changes if
+    /// that fails), start the watchdog (it restores the layout if NOXEL closes or hangs before Keep), then apply
+    /// without saving. Keep saves it; Revert, a timeout, a crash or the emergency reset restore the captured layout.
+    /// </summary>
+    private static (MonitorControlResult Result, PendingLayout? Pending) ChangeLayout(Func<DisplayTopology.Snapshot, MonitorControlResult> apply)
+    {
         DisplayTopology.Snapshot before;
         try { before = DisplayTopology.Capture(); }
         catch (Exception ex) { return (MonitorControlResult.Fail("NOXEL couldn't read the current display layout: " + ex.Message), null); }
@@ -188,7 +221,8 @@ public static class MonitorControlService
             File.WriteAllBytes(PendingLayoutFile, before.ToBytes());
         }
         catch (Exception ex) { return (MonitorControlResult.Fail("NOXEL couldn't save a recovery copy of the layout, so it changed nothing: " + ex.Message), null); }
-        var r = DisplayTopology.Disconnect(display, before);
+        DisplayChangeManager.StartWatchdog(ConfirmSeconds + DisplayChangeManager.WatchdogGraceSeconds, journal: "layout");
+        var r = apply(before);
         if (!r.Success) { ClearJournal(); return (r, null); }
         return (r, new PendingLayout { Before = before });
     }

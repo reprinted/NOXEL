@@ -73,7 +73,8 @@ public sealed class DisplayService
                 Orientation = orientation,
                 PositionX = haveCurrent ? current.dmPositionX : 0,
                 PositionY = haveCurrent ? current.dmPositionY : 0,
-                CurrentScaling = haveCurrent ? (GpuScaling)Math.Min(current.dmDisplayFixedOutput, 2u) : GpuScaling.DriverDefault,
+                CurrentScaling = path.targetInfo.scaling == DisplayTopology.ScalingKeepAspect ? GpuScaling.KeepAspect
+                    : haveCurrent ? (GpuScaling)Math.Min(current.dmDisplayFixedOutput, 2u) : GpuScaling.DriverDefault,
                 HdrSupported = hdrSupported,
                 HdrEnabled = hdrEnabled,
                 IccProfile = GetIccProfile(gdi),
@@ -241,7 +242,7 @@ public sealed class DisplayService
         dm.dmPelsHeight = (uint)mode.Height;
         dm.dmDisplayFrequency = (uint)mode.RefreshHz;
         dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
-        if (scaling != GpuScaling.DontChange)
+        if (scaling is GpuScaling.DriverDefault or GpuScaling.Stretch or GpuScaling.Center)
         {
             dm.dmDisplayFixedOutput = (uint)scaling;
             dm.dmFields |= DM_DISPLAYFIXEDOUTPUT;

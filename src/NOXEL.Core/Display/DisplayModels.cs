@@ -13,7 +13,11 @@ public readonly record struct DisplayMode(int Width, int Height, int RefreshHz)
 
 public enum DisplayOrientation { Landscape = 0, Portrait = 1, LandscapeFlipped = 2, PortraitFlipped = 3 }
 
-public enum GpuScaling { DontChange = -1, DriverDefault = 0, Stretch = 1, Center = 2 }
+/// <summary>
+/// Scaling for a non-native mode. DriverDefault/Stretch/Center are DEVMODE values; KeepAspect (black bars, no
+/// distortion) is applied through the display configuration API after the mode itself.
+/// </summary>
+public enum GpuScaling { DontChange = -1, DriverDefault = 0, Stretch = 1, Center = 2, KeepAspect = 3 }
 
 /// <summary>Snapshot of a monitor as reported by Windows. Immutable; refreshed on system notifications.</summary>
 public sealed class MonitorInfo

@@ -19,6 +19,8 @@ public sealed class PendingDisplayChange
     public required DisplayMode OldMode { get; init; }
     public required DEVMODE Previous { get; init; }
     public GpuScaling Scaling { get; init; }
+    /// <summary>Layout before a "keep aspect ratio" change (that scaling lives in the display configuration, not the mode).</summary>
+    internal Noxel.Windows.DisplayApi.DisplayTopology.Snapshot? LayoutBefore { get; init; }
     public int SecondsLeft { get; set; }
     public string? Note { get; init; }
     internal TaskCompletionSource<ChangeDecision> Decision { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,7 +60,7 @@ public sealed class DisplayChangeManager
     public static string WatchdogRevertedPath => Path.Combine(AppPaths.Root, "recovery-display.reverted");
     public const string WatchdogSwitch = "--display-watchdog";
     /// <summary>Extra time after the countdown before the watchdog acts on an unresponsive NOXEL.</summary>
-    private const int WatchdogGraceSeconds = 20;
+    internal const int WatchdogGraceSeconds = 20;
 
     public DisplayChangeManager(DisplayService display, SettingsStore settings, DispatcherQueue ui)
     {
@@ -111,6 +113,8 @@ public sealed class DisplayChangeManager
         var test = _display.Test(m.DeviceName, mode, scaling);
         if (!test.Success) return new(false, false, test.Message);
 
+        // Keep-aspect scaling changes the display configuration too, so it always goes through the confirmation.
+        if (scaling == GpuScaling.KeepAspect) confirm = true;
         if (!confirm)
         {
             var direct = _display.Apply(m.DeviceName, mode, scaling, persist: true);
@@ -122,17 +126,37 @@ public sealed class DisplayChangeManager
         try { File.Delete(WatchdogRevertedPath); } catch { }
         StartWatchdog(Math.Clamp(_settings.Current.ConfirmSeconds, 5, 60) + WatchdogGraceSeconds);
 
+        Noxel.Windows.DisplayApi.DisplayTopology.Snapshot? layoutBefore = null;
+        if (scaling == GpuScaling.KeepAspect)
+        {
+            // The layout (with its scaling) is journaled like a Monitor Control change and watched the same way.
+            try
+            {
+                layoutBefore = Noxel.Windows.DisplayApi.DisplayTopology.Capture();
+                Directory.CreateDirectory(Path.GetDirectoryName(MonitorControlService.PendingLayoutFile)!);
+                File.WriteAllBytes(MonitorControlService.PendingLayoutFile, layoutBefore.ToBytes());
+            }
+            catch (Exception ex) { DeleteJournal(); return new(false, false, "NOXEL couldn't save a recovery copy of the display layout, so it changed nothing: " + ex.Message); }
+            StartWatchdog(Math.Clamp(_settings.Current.ConfirmSeconds, 5, 60) + WatchdogGraceSeconds, journal: "layout");
+        }
+
         var applied = _display.Apply(m.DeviceName, mode, scaling, persist: false);
+        if (applied.Success && layoutBefore is not null)
+        {
+            var sc = Noxel.Windows.DisplayApi.DisplayTopology.SetScaling(m, Noxel.Windows.DisplayApi.DisplayTopology.ScalingKeepAspect, save: false);
+            if (!sc.Success) applied = new DisplayChangeResult(false, sc.Message.Replace("set the scaling", "keep the aspect ratio") + " The previous mode was restored.", applied.Actual);
+        }
         if (!applied.Success)
         {
             if (applied.Actual is not null) _display.Restore(m.DeviceName, prev.Value);
+            if (layoutBefore is not null) { Noxel.Windows.DisplayApi.DisplayTopology.Restore(layoutBefore); DeleteLayoutJournal(); }
             DeleteJournal();
             return new(false, false, applied.Message);
         }
 
         var pending = new PendingDisplayChange
         {
-            Monitor = m, NewMode = applied.Actual ?? mode, OldMode = oldMode, Previous = prev.Value, Scaling = scaling,
+            Monitor = m, NewMode = applied.Actual ?? mode, OldMode = oldMode, Previous = prev.Value, Scaling = scaling, LayoutBefore = layoutBefore,
             SecondsLeft = Math.Clamp(_settings.Current.ConfirmSeconds, 5, 60),
             Note = applied.Message.StartsWith("Applied, but") ? applied.Message : note,
         };
@@ -163,6 +187,13 @@ public sealed class DisplayChangeManager
         {
             var r = _display.Persist(p.Monitor.DeviceName, p.NewMode, p.Scaling);
             if (!r.Success) Log.Warn("Persist failed: " + r.Message);
+            if (p.LayoutBefore is not null)
+            {
+                // Saving the mode can reset the configuration scaling, so it is set again and saved.
+                var sc = Noxel.Windows.DisplayApi.DisplayTopology.SetScaling(p.Monitor, Noxel.Windows.DisplayApi.DisplayTopology.ScalingKeepAspect, save: true);
+                if (!sc.Success) Log.Warn("Keep-aspect save failed: " + sc.Message);
+                DeleteLayoutJournal();
+            }
             var key = AppSettings.ModeKey(p.Monitor.StableId, p.NewMode);
             var s = _settings.Current;
             s.KnownGoodModes.Remove(key);
@@ -174,19 +205,40 @@ public sealed class DisplayChangeManager
         {
             var r = _display.Restore(p.Monitor.DeviceName, p.Previous);
             if (!r.Success) Log.Error("Revert failed: " + r.Message);
+            RestoreLayout(p);
         }
         DeleteJournal();
         ConfigHistory.Shared.Add(new HistoryEntry
         {
             Kind = decision == ChangeDecision.Keep ? HistoryKind.DisplayKept : HistoryKind.DisplayReverted,
             MonitorId = p.Monitor.StableId, Monitor = p.Monitor.FriendlyName, Before = p.OldMode.ToString(), After = p.NewMode.ToString(),
-            Summary = decision == ChangeDecision.Keep ? $"{p.Monitor.FriendlyName}: kept {p.NewMode} (was {p.OldMode})."
+            Summary = p.NewMode == p.OldMode && p.Scaling != GpuScaling.DontChange
+                ? (decision == ChangeDecision.Keep ? $"{p.Monitor.FriendlyName}: kept {ScalingText(p.Scaling)} scaling at {p.NewMode}."
+                                                   : $"{p.Monitor.FriendlyName}: {ScalingText(p.Scaling)} scaling at {p.NewMode} was not kept; previous scaling restored.")
+                : decision == ChangeDecision.Keep ? $"{p.Monitor.FriendlyName}: kept {p.NewMode} (was {p.OldMode})."
                 : $"{p.Monitor.FriendlyName}: {p.NewMode} was not kept; back to {p.OldMode}.",
         });
         PendingEnded?.Invoke(p, decision);
         p.Decision.TrySetResult(decision);
         return Task.CompletedTask;
     }
+
+    private static void RestoreLayout(PendingDisplayChange p)
+    {
+        if (p.LayoutBefore is null) return;
+        var r = Noxel.Windows.DisplayApi.DisplayTopology.Restore(p.LayoutBefore);
+        if (r.Success) DeleteLayoutJournal(); else Log.Error("Layout revert failed: " + r.Message);
+    }
+
+    private static string ScalingText(GpuScaling s) => s switch
+    {
+        GpuScaling.KeepAspect => "keep-aspect-ratio",
+        GpuScaling.Stretch => "stretch",
+        GpuScaling.Center => "centered",
+        _ => "default",
+    };
+
+    private static void DeleteLayoutJournal() { try { File.Delete(MonitorControlService.PendingLayoutFile); } catch { } }
 
     /// <summary>
     /// Emergency reset: reverts an unconfirmed change immediately. Safe to call from any thread (the UI may be stuck);
@@ -199,6 +251,7 @@ public sealed class DisplayChangeManager
         Pending = null;
         var r = _display.Restore(p.Monitor.DeviceName, p.Previous);
         if (!r.Success) Log.Error("Emergency revert failed: " + r.Message);
+        RestoreLayout(p);
         DeleteJournal();
         _ui.TryEnqueue(() =>
         {
@@ -213,14 +266,15 @@ public sealed class DisplayChangeManager
     /// Starts a small watchdog process for the countdown. If NOXEL exits or stops answering past the deadline while
     /// the change is still unconfirmed, it restores the saved mode on its own. It ends as soon as the journal is gone.
     /// </summary>
-    private static void StartWatchdog(int deadlineSeconds)
+    /// <param name="journal">Which pending change to guard: "mode" (display mode), "layout" (desktop layout) or "hdr".</param>
+    internal static void StartWatchdog(int deadlineSeconds, string journal = "mode")
     {
         try
         {
             var exe = Environment.ProcessPath;
             if (exe is null) return;
             var deadline = DateTimeOffset.UtcNow.AddSeconds(deadlineSeconds).ToUnixTimeMilliseconds();
-            var psi = new System.Diagnostics.ProcessStartInfo(exe, $"{WatchdogSwitch} --pid {Environment.ProcessId} --deadline {deadline}")
+            var psi = new System.Diagnostics.ProcessStartInfo(exe, $"{WatchdogSwitch} --pid {Environment.ProcessId} --deadline {deadline}{(journal == "mode" ? "" : " --journal " + journal)}")
             { UseShellExecute = false, CreateNoWindow = true };
             if (Environment.GetEnvironmentVariable("NOXEL_TEST_DATA_DIR") is { Length: > 0 } t) psi.Environment["NOXEL_TEST_DATA_DIR"] = t;
             System.Diagnostics.Process.Start(psi)?.Dispose();
@@ -238,6 +292,14 @@ public sealed class DisplayChangeManager
             if (args[i] == "--deadline") long.TryParse(args[i + 1], out deadline);
         }
         if (pid <= 0 || deadline <= 0) return 2;
+        int ji = Array.IndexOf(args, "--journal");
+        switch (ji >= 0 && ji + 1 < args.Length ? args[ji + 1] : "mode")
+        {
+            case "layout": return RunJournalWatchdog(pid, deadline, MonitorControlService.PendingLayoutFile, MonitorControlService.RecoverPendingLayout, "display layout");
+            case "hdr": return RunJournalWatchdog(pid, deadline, HdrService.JournalPath, HdrService.RecoverPending, "HDR");
+            case "mode": break;
+            default: return 2;
+        }
         System.Diagnostics.Process? parent = null;
         try { parent = System.Diagnostics.Process.GetProcessById(pid); } catch { }
         var hardStop = DateTimeOffset.UtcNow.AddMinutes(5);
@@ -260,6 +322,36 @@ public sealed class DisplayChangeManager
                                          : $"{what}; Windows refused to restore the previous mode (code {r}). Use the emergency reset or Windows display settings." });
                 }
                 try { File.Delete(JournalPath); } catch { }
+                return 0;
+            }
+            Thread.Sleep(250);
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Watchdog for journaled changes other than display modes (desktop layout, HDR): if NOXEL exits or misses the
+    /// deadline while the journal still exists, the recorded state is put back. Ends as soon as the journal is gone.
+    /// </summary>
+    private static int RunJournalWatchdog(int pid, long deadline, string journal, Func<MonitorControlResult?> recover, string what)
+    {
+        System.Diagnostics.Process? parent = null;
+        try { parent = System.Diagnostics.Process.GetProcessById(pid); } catch { }
+        var hardStop = DateTimeOffset.UtcNow.AddMinutes(5);
+        while (DateTimeOffset.UtcNow < hardStop)
+        {
+            if (!File.Exists(journal)) return 0;      // kept or undone normally
+            bool parentGone = parent is null || parent.HasExited;
+            if (parentGone || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > deadline)
+            {
+                var r = recover();
+                if (r is not null)
+                {
+                    Log.Warn($"Watchdog: NOXEL {(parentGone ? "exited" : "stopped answering")} during a {what} change: {r.Message}");
+                    var why = parentGone ? $"NOXEL closed during a {what} change" : $"NOXEL stopped responding during a {what} change";
+                    ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.DisplayRecovered,
+                        Summary = r.Success ? $"{why}; the previous {what} was restored." : $"{why}; restoring the previous {what} failed: {r.Message}" });
+                }
                 return 0;
             }
             Thread.Sleep(250);

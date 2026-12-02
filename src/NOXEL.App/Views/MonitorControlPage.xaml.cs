@@ -9,6 +9,7 @@ using Noxel.App.Services;
 using Noxel.Core.Display;
 using Noxel.Core.Infrastructure;
 using Noxel.Windows.DeviceApi;
+using Noxel.Windows.DisplayApi;
 
 namespace Noxel.App.Views;
 
@@ -21,6 +22,13 @@ public sealed partial class MonitorControlPage : Page
     private readonly NoxelController _c = App.Controller!;
     private IReadOnlyList<MonitorDevice> _devices = Array.Empty<MonitorDevice>();
     private bool _busy;
+    /// <summary>All DDC/CI traffic goes through one lane: monitors handle one request at a time.</summary>
+    private static readonly SemaphoreSlim DdcLane = new(1, 1);
+    private readonly Dictionary<string, Slider> _brightnessSliders = new(StringComparer.OrdinalIgnoreCase);
+    private bool _syncingSliders;
+    /// <summary>Cards whose Specifications section is open (kept across re-renders), and parsed EDIDs by device.</summary>
+    private readonly HashSet<string> _specsOpen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, EdidInfo?> _edidCache = new(StringComparer.OrdinalIgnoreCase);
 
     public MonitorControlPage()
     {
@@ -62,6 +70,8 @@ public sealed partial class MonitorControlPage : Page
                    .ThenBy(r => r.Display?.FriendlyName ?? r.Device?.DeviceName).ToList();
 
         Rows.Children.Clear();
+        _brightnessSliders.Clear();   // the cards are rebuilt; linked brightness must only move the new sliders
+        if (BuildArrangementCard(displays) is { } arrangement) Rows.Children.Add(arrangement);
         foreach (var r in rows) Rows.Children.Add(BuildCard(r, displays));
         ScanNote.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ScanNote.Text = "No monitors found. Check the cables, then choose Refresh.";
@@ -102,12 +112,17 @@ public sealed partial class MonitorControlPage : Page
             info.Children.Add(new TextBlock { Text = $"Connected by {inactive.Connection}, not part of the desktop.", Style = (Style)res["BodyText"] });
         if (r.Device is { } d2)
             info.Children.Add(new TextBlock { Text = d2.InstanceId, Style = (Style)res["FaintText"], FontFamily = (Microsoft.UI.Xaml.Media.FontFamily)res["NoxelMono"], IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
+        if (r.Display is { IsActive: true } hw) info.Children.Add(BuildHardwareControls(hw, r.Device));
         grid.Children.Add(info);
 
         var actions = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, MinWidth = 200 };
         Grid.SetColumn(actions, 1);
         if (r.Display is { } disp)
         {
+            if (disp.IsActive && !disp.IsPrimary)
+                actions.Children.Add(ActionButton("Make main display", DisplayLayout.WhyNotPrimary(disp, displays), () => _ = MakePrimaryAsync(disp)));
+            if (disp.IsActive && disp.HdrSupported)
+                actions.Children.Add(ActionButton(disp.HdrEnabled ? "Turn HDR off" : "Turn HDR on", HdrService.WhyNot(disp), () => _ = SwitchHdrAsync(disp, !disp.HdrEnabled)));
             if (disp.IsActive)
                 actions.Children.Add(ActionButton("Disconnect display", MonitorControl.WhyNotDisconnect(disp, displays), () => _ = DisconnectAsync(disp)));
             else
@@ -124,6 +139,11 @@ public sealed partial class MonitorControlPage : Page
         // Narrow cards: buttons go below the details so the status chips keep the full width.
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var specs = BuildSpecs(r, name);
+        Grid.SetRow(specs, 2);
+        Grid.SetColumnSpan(specs, 2);
+        grid.Children.Add(specs);
         grid.SizeChanged += (_, e) =>
         {
             bool narrow = e.NewSize.Width < 560;
@@ -134,6 +154,221 @@ public sealed partial class MonitorControlPage : Page
         };
         AutomationProperties.SetName(card, name);
         return card;
+    }
+
+    // ------------------------------------------------------------------ hardware brightness / contrast (DDC/CI)
+
+    /// <summary>
+    /// The monitor's own brightness and contrast over DDC/CI (what its buttons change). Read when the card is built;
+    /// writes are debounced and go through one lane. Only VCP 0x10 and 0x12 can be sent (see DdcService).
+    /// </summary>
+    private FrameworkElement BuildHardwareControls(MonitorInfo d, MonitorDevice? device)
+    {
+        var res = Application.Current.Resources;
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 6, 0, 0), MaxWidth = 440, HorizontalAlignment = HorizontalAlignment.Left };
+        panel.Children.Add(new TextBlock { Text = "MONITOR HARDWARE", Style = (Style)res["SectionLabel"] });
+        var status = new TextBlock { Text = "Asking the monitor…", Style = (Style)res["FaintText"], TextWrapping = TextWrapping.Wrap };
+        panel.Children.Add(status);
+        if (device is { IsDisabled: true })
+        {
+            status.Text = "Brightness and contrast over DDC/CI need this monitor's device to be enabled (Enable device): Windows only talks to the monitor through it.";
+            return panel;
+        }
+        _ = LoadHardwareAsync(d, panel, status);
+        return panel;
+    }
+
+    private async Task LoadHardwareAsync(MonitorInfo d, StackPanel panel, TextBlock status)
+    {
+        DdcValue? b, c;
+        await DdcLane.WaitAsync();
+        try { (b, c) = await Task.Run(() => (DdcService.Read(d.DeviceName, DdcService.Brightness), DdcService.Read(d.DeviceName, DdcService.Contrast))); }
+        finally { DdcLane.Release(); }
+        var res = Application.Current.Resources;
+        if (b is null && c is null)
+        {
+            status.Text = "This monitor doesn't answer over DDC/CI. Turn on \"DDC/CI\" in the monitor's own menu if it has that option; some monitors, TVs, docks and adapters don't support it.";
+            return;
+        }
+        panel.Children.Remove(status);
+        if (b is { } bv) panel.Children.Add(HardwareSlider(d, "Brightness", DdcService.Brightness, bv, linkable: true));
+        if (c is { } cv) panel.Children.Add(HardwareSlider(d, "Contrast", DdcService.Contrast, cv, linkable: false));
+        if (b is not null && _c.Monitors.Count(m => m.IsActive) > 1)
+        {
+            var link = new CheckBox { Content = "Move all monitors' brightness together", IsChecked = _c.Settings.LinkMonitorBrightness };
+            link.Click += (_, _) => { _c.Settings.LinkMonitorBrightness = link.IsChecked == true; _c.SaveSoon(); };
+            panel.Children.Add(link);
+        }
+        panel.Children.Add(new TextBlock { Style = (Style)res["FaintText"], TextWrapping = TextWrapping.Wrap,
+            Text = "Changes the monitor itself, like its buttons: the monitor keeps the value. It isn't a color effect, so it doesn't show in screenshots or recordings." });
+    }
+
+    private FrameworkElement HardwareSlider(MonitorInfo d, string label, byte code, DdcValue value, bool linkable)
+    {
+        var res = Application.Current.Resources;
+        var row = new Grid { ColumnSpacing = 12 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+        var name = new TextBlock { Text = label, Style = (Style)res["MutedText"], VerticalAlignment = VerticalAlignment.Center };
+        var slider = new Slider { Minimum = 0, Maximum = value.Max, Value = value.Current, StepFrequency = 1, MinWidth = 160 };
+        var shown = new TextBlock { Text = value.Current.ToString(), Style = (Style)res["BodyText"], VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(slider, $"{d.FriendlyName} hardware {label.ToLowerInvariant()}");
+        Grid.SetColumn(slider, 1); Grid.SetColumn(shown, 2);
+        row.Children.Add(name); row.Children.Add(slider); row.Children.Add(shown);
+        if (linkable) _brightnessSliders[d.DeviceName] = slider;
+
+        double last = value.Current;
+        slider.ValueChanged += (_, e) =>
+        {
+            shown.Text = ((int)e.NewValue).ToString();
+            ScheduleWrite(d.DeviceName, code, (uint)e.NewValue);
+            if (linkable && !_syncingSliders && _c.Settings.LinkMonitorBrightness)
+            {
+                // Linked: the other monitors move by the same amount, each within its own range.
+                double delta = e.NewValue - last;
+                _syncingSliders = true;
+                try
+                {
+                    foreach (var (dev, other) in _brightnessSliders)
+                        if (!string.Equals(dev, d.DeviceName, StringComparison.OrdinalIgnoreCase))
+                            other.Value = Math.Clamp(other.Value + delta, other.Minimum, other.Maximum);
+                }
+                finally { _syncingSliders = false; }
+            }
+            last = e.NewValue;
+        };
+        return row;
+    }
+
+    private sealed class PendingWrite { public required Microsoft.UI.Dispatching.DispatcherQueueTimer Timer; public uint Value; }
+    private readonly Dictionary<(string Device, byte Code), PendingWrite> _ddcWrites = new();
+
+    /// <summary>Sends the latest value once the slider rests for 250 ms: one write per pause, never a flood.</summary>
+    private void ScheduleWrite(string device, byte code, uint value)
+    {
+        if (!_ddcWrites.TryGetValue((device, code), out var w))
+        {
+            var t = DispatcherQueue.CreateTimer();
+            t.Interval = TimeSpan.FromMilliseconds(250);
+            t.IsRepeating = false;
+            w = new PendingWrite { Timer = t };
+            _ddcWrites[(device, code)] = w;
+            var entry = w;
+            t.Tick += async (_, _) =>
+            {
+                var v = entry.Value;
+                await DdcLane.WaitAsync();
+                try
+                {
+                    var err = await Task.Run(() => DdcService.Write(device, code, v));
+                    if (err is not null) Notify("Monitor hardware", err, NoticeKind.Warning);
+                }
+                finally { DdcLane.Release(); }
+            };
+        }
+        w.Value = value;
+        w.Timer.Stop();
+        w.Timer.Start();
+    }
+
+    // ------------------------------------------------------------------ specifications (read-only)
+
+    /// <summary>
+    /// "Specifications": what the monitor reports about itself (EDID) next to what Windows reports. Read-only, and
+    /// read only when opened. The EDID comes from this card's own monitor device, never guessed from the model name.
+    /// </summary>
+    private FrameworkElement BuildSpecs(Row r, string name)
+    {
+        var res = Application.Current.Resources;
+        var key = r.Device?.InstanceId ?? r.Display?.StableId ?? name;
+        var panel = new StackPanel { Spacing = 10 };
+        var body = new StackPanel { Spacing = 14, Visibility = Visibility.Collapsed };
+        var chevron = new FontIcon { Glyph = "", FontSize = 11 };
+        var toggle = new Button { Style = (Style)res["SubtleGlassButton"], HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 5, 10, 5) };
+        toggle.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = "Specifications" }, chevron } };
+        AutomationProperties.SetName(toggle, $"Specifications for {name}");
+        void SetOpen(bool open)
+        {
+            body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            chevron.Glyph = open ? "" : "";
+            AutomationProperties.SetItemStatus(toggle, open ? "Expanded" : "Collapsed");
+            if (open) { _specsOpen.Add(key); _ = FillSpecsAsync(body, r, name); } else _specsOpen.Remove(key);
+        }
+        toggle.Click += (_, _) => SetOpen(body.Visibility != Visibility.Visible);
+        panel.Children.Add(toggle);
+        panel.Children.Add(body);
+        if (_specsOpen.Contains(key)) SetOpen(true);
+        return panel;
+    }
+
+    private async Task FillSpecsAsync(StackPanel body, Row r, string name)
+    {
+        var res = Application.Current.Resources;
+        EdidInfo? edid = null;
+        if (r.Device is { } dev)
+        {
+            if (!_edidCache.TryGetValue(dev.InstanceId, out edid))
+            {
+                edid = await Task.Run(() => EdidParser.Parse(EdidReader.Read(dev.InstanceId)));
+                _edidCache[dev.InstanceId] = edid;
+            }
+        }
+        var sections = EdidReport.Build(edid, r.Display);
+        body.Children.Clear();
+        if (edid is null)
+            body.Children.Add(new TextBlock
+            {
+                Style = (Style)res["FaintText"], TextWrapping = TextWrapping.Wrap,
+                Text = r.Device is null
+                    ? "NOXEL couldn't tell which monitor device this display belongs to, so only what Windows reports is shown."
+                    : "Windows hasn't stored this monitor's EDID (its self-description), so only what Windows reports is shown.",
+            });
+        foreach (var sec in sections)
+        {
+            var rows = new StackPanel { Spacing = 4 };
+            foreach (var item in sec.Rows)
+            {
+                var value = new TextBlock { Text = item.Value, Style = (Style)res["BodyText"], TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+                if (item.Label.Length == 0) { rows.Children.Add(value); continue; }
+                AutomationProperties.SetName(value, $"{item.Label}: {item.Value}");
+                var label = new TextBlock { Text = item.Label, Style = (Style)res["MutedText"], TextWrapping = TextWrapping.Wrap };
+                // Label beside the value on wide cards, above it on narrow ones.
+                var line = new Grid { ColumnSpacing = 16 };
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                line.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                line.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetColumn(value, 1);
+                line.Children.Add(label);
+                line.Children.Add(value);
+                line.SizeChanged += (_, e) =>
+                {
+                    bool narrow = e.NewSize.Width < 480;
+                    line.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(220);
+                    line.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+                    line.ColumnSpacing = narrow ? 0 : 16;
+                    Grid.SetColumn(value, narrow ? 0 : 1);
+                    Grid.SetRow(value, narrow ? 1 : 0);
+                };
+                rows.Children.Add(line);
+            }
+            var section = new StackPanel { Spacing = 6 };
+            section.Children.Add(new TextBlock { Text = sec.Title, Style = (Style)res["SectionLabel"] });
+            section.Children.Add(rows);
+            body.Children.Add(section);
+        }
+        var copy = new Button { Content = "Copy specifications", HorizontalAlignment = HorizontalAlignment.Left };
+        copy.Click += (_, _) =>
+        {
+            var dp = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(EdidReport.ToText(name, sections));
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            Notify("Specifications", "Copied to the clipboard.", NoticeKind.Success);
+        };
+        body.Children.Add(copy);
+        body.Children.Add(new TextBlock { Style = (Style)res["FaintText"], TextWrapping = TextWrapping.Wrap,
+            Text = "Read-only. Values marked \"declared\" are what the monitor reports about itself; NOXEL never changes a monitor's EDID." });
     }
 
     private static string DeviceNameOnly(MonitorDevice d) =>
@@ -186,6 +421,68 @@ public sealed partial class MonitorControlPage : Page
     }
 
     // ------------------------------------------------------------------ actions
+
+    /// <summary>
+    /// Makes a display the main display (taskbar, new windows, sign-in screen). Not destructive, so there is no
+    /// question first; it is applied unsaved and undone automatically unless kept, like every layout change.
+    /// </summary>
+    private async Task MakePrimaryAsync(MonitorInfo display)
+    {
+        if (_busy) return;
+        _c.RefreshMonitors();
+        var current = _c.Monitors.FirstOrDefault(m => m.TargetId == display.TargetId && m.TargetAdapter == display.TargetAdapter);
+        if (current is null) { Notify("Monitor Control", "That display is no longer connected.", NoticeKind.Warning); Render(); return; }
+        var oldPrimary = _c.Monitors.FirstOrDefault(m => m.IsActive && m.IsPrimary);
+        SetBusy(true);
+        try
+        {
+            var (result, pending) = MonitorControlService.SetPrimary(current, _c.Monitors);
+            if (pending is null) { Notify(result.Success ? "Main display" : "Main display not changed", result.Message, result.Success ? NoticeKind.Info : NoticeKind.Error); return; }
+            _c.RefreshMonitors();
+            bool keep = await CountdownAsync($"Keep {current.FriendlyName} as the main display?",
+                "The taskbar and new windows now open there. Do nothing to go back.", "Keep", "Go back");
+            var final = keep ? pending.Keep() : pending.Revert();
+            ConfigHistory.Shared.Add(new HistoryEntry
+            {
+                Kind = HistoryKind.MonitorControl, MonitorId = current.StableId, Monitor = current.FriendlyName,
+                Summary = !final.Success ? $"Changing the main display to {current.FriendlyName} failed: {final.Message}"
+                        : keep ? $"{current.FriendlyName} is now the main display" + (oldPrimary is null ? "." : $" (was {oldPrimary.FriendlyName}).")
+                        : $"Kept {oldPrimary?.FriendlyName ?? "the previous display"} as the main display.",
+            });
+            Notify(final.Success ? (keep ? "Main display changed" : "Main display unchanged") : "Main display", final.Success
+                ? (keep ? $"{current.FriendlyName} is now the main display." : $"{oldPrimary?.FriendlyName ?? "The previous display"} is still the main display.")
+                : final.Message, final.Success ? NoticeKind.Success : NoticeKind.Error);
+        }
+        finally { _c.RefreshMonitors(); SetBusy(false); _ = RescanAsync(refreshDisplays: false); }
+    }
+
+    /// <summary>HDR quick toggle: switched at once, undone automatically unless kept (Windows saves it immediately).</summary>
+    private async Task SwitchHdrAsync(MonitorInfo display, bool on)
+    {
+        if (_busy) return;
+        _c.RefreshMonitors();
+        var current = _c.Monitors.FirstOrDefault(m => m.TargetId == display.TargetId && m.TargetAdapter == display.TargetAdapter);
+        if (current is null) { Notify("Monitor Control", "That display is no longer connected.", NoticeKind.Warning); Render(); return; }
+        SetBusy(true);
+        try
+        {
+            var (result, pending) = await Task.Run(() => HdrService.Switch(current, on));
+            if (pending is null) { Notify(result.Success ? "HDR" : "HDR not changed", result.Message, result.Success ? NoticeKind.Info : NoticeKind.Error); return; }
+            _c.RefreshMonitors();
+            bool keep = await CountdownAsync($"Keep HDR {(on ? "on" : "off")} for {current.FriendlyName}?",
+                on ? "If the picture looks washed out or wrong, do nothing: it switches back on its own." : "Do nothing to switch HDR back on.",
+                on ? "Keep HDR on" : "Keep HDR off", "Switch back");
+            var final = keep ? pending.Keep() : await Task.Run(pending.Revert);
+            ConfigHistory.Shared.Add(new HistoryEntry
+            {
+                Kind = HistoryKind.MonitorControl, MonitorId = current.StableId, Monitor = current.FriendlyName,
+                Summary = !final.Success ? $"Switching HDR back failed on {current.FriendlyName}: {final.Message}"
+                        : keep ? $"HDR turned {(on ? "on" : "off")} for {current.FriendlyName}." : $"HDR change on {current.FriendlyName} undone.",
+            });
+            Notify(final.Success ? "HDR" : "HDR", final.Message, final.Success ? NoticeKind.Success : NoticeKind.Error);
+        }
+        finally { _c.RefreshMonitors(); SetBusy(false); _ = RescanAsync(refreshDisplays: false); }
+    }
 
     private async Task DisconnectAsync(MonitorInfo display)
     {
@@ -279,11 +576,8 @@ public sealed partial class MonitorControlPage : Page
     private async Task<bool> CountdownAsync(string title, string hint, string keepText, string undoText)
     {
         int left = MonitorControlService.ConfirmSeconds;
-        var count = new TextBlock { Style = (Style)Application.Current.Resources["BodyText"] };
-        var panel = new StackPanel { Spacing = 8, MaxWidth = 420 };
-        panel.Children.Add(count);
-        panel.Children.Add(new TextBlock { Text = hint, Style = (Style)Application.Current.Resources["MutedText"], TextWrapping = TextWrapping.Wrap });
-        void Show() => count.Text = left == 1 ? "Undoing in 1 second." : $"Undoing in {left} seconds.";
+        var (panel, setSeconds) = Dialogs.CountdownContent(hint);
+        void Show() => setSeconds(left);
         Show();
         var d = Dialogs.Create(XamlRoot, Theme, title, panel, keepText, undoText);
         var timer = DispatcherQueue.CreateTimer();

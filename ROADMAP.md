@@ -3,7 +3,7 @@
 The persistent plan for the 47-feature expansion. **Update this file whenever a feature changes status**, so progress
 survives between sessions (and between Claude and Codex; see `docs/CODEX-HANDOFF.md` and `docs/CLAUDE-HANDOFF.md`).
 
-Last updated: 2026-12-02 · Current phase: **Phase 0 (foundations) complete, tagged `post-phase0`, awaiting approval** · Branch: `phase0-foundations` · Next proposed: Phase 2
+Last updated: 2026-12-02 · Current phase: **Phase 2 (display management) complete, tagged `post-phase2`, awaiting approval** · Branch: `phase2-display` · Rollback: tag `pre-phase2` (= `post-phase0`, approved)
 
 ## Ground rules (from the owner, in force for every phase)
 
@@ -39,7 +39,7 @@ Phase results are recorded under each phase.
 
 ---
 
-## Phase 0: Reliability foundations (from Phase 7) 🟢
+## Phase 0: Reliability foundations (from Phase 7) ✅ approved 2026-12-02
 
 Required before any risky display or colour change. Rollback point: tag `pre-phase0` (main `69915e1`) plus
 `artifacts/preview/parked/pre-phase0-uncommitted.patch`.
@@ -87,16 +87,44 @@ Depends on: Phase 0 change framework (test → confirm → auto-rollback → his
 
 | # | Feature | Status | Approach / limits | Depends on | Testing |
 |---|---|---|---|---|---|
-| 11 | Custom resolution | 🟡 lists driver modes only | NVIDIA: NVAPI custom display (test, then save). Intel/AMD pending licences. Limited to EDID limits. | 20, Phase 0 | Owner test; rollback test |
-| 12 | Custom refresh rate | ❌ | Same API as 11, within EDID range and pixel clock. | 11 | As 11 |
-| 13 | GPU scaling controls | 🟡 basic modes | Vendor scaling (GPU vs display) via NVAPI first. | — | Owner test |
-| 14 | Aspect ratio | ❌ | Windows aspect-ratio scaling plus vendor options. | 13 | Owner test |
-| 15 | DDC/CI hardware brightness | ❌ | Windows Monitor Configuration API (VCP 0x10/0x12), debounced writes. Some monitors/docks unsupported. | — | Capability detection tests; owner test |
-| 16 | Brightness sync | ❌ | Built on 15 with per-monitor offsets. | 15 | Owner test |
-| 17 | Interactive arrangement | ❌ | `SetDisplayConfig` positions, drag UI, confirm + rollback. | Phase 0 | Topology tests; owner test |
-| 18 | Primary monitor switch | ❌ | `SetDisplayConfig`. | Phase 0 | Owner test |
-| 19 | HDR quick toggle | 🟡 reads state | Documented advanced-colour API, confirm + rollback. | Phase 0 | Owner HDR test |
-| 20 | Specs and read-only EDID | 🟡 name/modes/connection | EDID from registry/WMI; base + CTA-861 + DisplayID parsing. Read-only. | — | Parser tests with sample EDIDs |
+| 11 | Custom resolution | 🟢 owner-tested 2026-12-02 (NVIDIA only) | Display › Custom resolution › Apply (NVIDIA): the monitor always gets its own EDID native timing (generic CVT timings at other sizes showed static on a 320 Hz panel) and the GPU scales the desktop; up to 2× native; limits from the monitor's own EDID (≤ native size, inside its declared refresh range, ≤ declared pixel clock; refused without EDID or when rotated); timing from `NvAPI_DISP_GetTiming` (CVT reduced blanking); `TryCustomDisplay` trial → Keep = `SaveCustomDisplay` (this monitor model only) + saved as the Windows mode; Revert/timeout/crash (mode watchdog) restore the saved mode. Struct sizes self-checked (32/144/96 bytes). | 20 | 9 limit tests; read-only timing probe on both monitors; owner test |
+| 12 | Custom refresh rate | 🟢 owner-tested 2026-12-02 (NVIDIA only) | Same flow (e.g. `1440x1080@300`), within the EDID refresh range and pixel clock. No overclocking past declared limits. | 11 | Owner test |
+| 13 | GPU scaling controls | 🟡 partial | Done: driver default / stretch / centered / keep aspect (#14). **Not done: choosing GPU vs monitor scaling.** It needs `NvAPI_DISP_SetDisplayConfig` with nested, versioned path/target structures; a wrong layout there changes the whole display configuration, so it is left for a dedicated spike with the same struct self-checks, rather than rushed. | — | — |
+| 14 | Aspect ratio | 🟢 owner-tested 2026-12-02 (black bars, revert) | Display page › Scaling › "Keep aspect ratio (black bars)" (also for the stretched toggle): mode applied as before, then the target's scaling set to aspect-ratio (documented `SetDisplayConfig`, unsaved). Snapshot + layout journal + watchdog; Keep saves both, Revert/timeout/crash restore both. | 13 | Owner test |
+| 15 | DDC/CI hardware brightness | 🟢 owner-tested 2026-12-02 (device enabled) | Monitor Control › "Monitor hardware": brightness and contrast sliders via dxva2 (only VCP 0x10/0x12 can be sent), debounced 250 ms, one request at a time. **Finding:** Windows only reaches DDC/CI through an enabled monitor device (error 1168 with both devices disabled here), so the card says so. | — | Owner test with a monitor device enabled and DDC/CI on in its menu |
+| 16 | Brightness sync | 🟡 built, owner test pending | "Move all monitors' brightness together": moving one slider moves the others by the same amount, each clamped to its own range. | 15 | Owner test (needs two DDC/CI monitors) |
+| 17 | Interactive arrangement | 🟢 owner-tested 2026-12-02 | Monitor Control › Arrangement: drag (or arrow keys) tiles that snap to valid spots (shared edge, no overlap, all attached, aligned edges within ~14 px); Apply moves sources via `SetDisplayConfig` unsaved, primary kept at 0,0; Keep/Go back countdown, journal + watchdog. | Phase 0 | 5 snapping/validation tests; owner test |
+| 18 | Primary monitor switch | 🟢 owner-tested 2026-12-02 | Monitor Control › "Make main display": source positions shifted so the display is at 0,0 (`SetDisplayConfig`, unsaved), Keep/Go back countdown, journaled; watchdog restores the layout if NOXEL closes or hangs. | Phase 0 | 3 unit tests; owner test |
+| 19 | HDR quick toggle | 🟢 owner-tested 2026-12-02 (on, off, keep, undo) | Monitor Control › "Turn HDR on/off" (documented `DisplayConfigSetDeviceInfo` advanced-color state). Windows saves it at once, so the previous state is journaled and put back on Switch back, timeout, crash/hang (watchdog), next start and emergency reset. | Phase 0 | Owner HDR test |
+| 20 | Specs and read-only EDID | 🟢 | Monitor Control › "Specifications": EDID read from the present monitor device's own registry key (stale copies ignored), parsed (base 1.3/1.4, CTA-861 incl. HDR metadata/HDMI/colorimetry, DisplayID type I/VII), shown with what Windows reports; Copy button. Serial numbers left out. Verified on both monitors here. | — | 8 parser/report tests incl. 500 random inputs |
+
+### Phase 2 results (2026-12-02)
+
+Branch `phase2-display`, rollback tag `pre-phase2`, committed locally and tagged `post-phase2` (not pushed). NVIDIA RTX 4060 Ti only.
+
+**Status:** 8 of 10 owner-tested on real hardware (#11, #12, #14, #15, #17, #18, #19, plus #20 read-only); #16 built, untested (needs two DDC/CI monitors with devices enabled); #13 partial (GPU-vs-monitor scaling deferred, see its row).
+
+**Performance** (release builds, same isolated profile, Phase 0 vs Phase 2, 2 idle rounds and 5 startup runs each; raw: `artifacts/preview/phase2-perf.csv`, `phase2-startup.csv`):
+
+| | Phase 0 | Phase 2 |
+|---|---|---|
+| Idle CPU | 0–0.02% (0–281 ms/min) | 0–0.01% (0–219 ms/min) |
+| Idle GPU | 0–0.05% | 0% |
+| Private memory | 125.9–129.6 MB | 129.7–131.9 MB |
+| Threads / processes | 85–90 / 1 | 87–91 / 1 |
+| Startup (window / ready, median) | 494 / 539 ms | 502 / 541 ms |
+
+No measurable change. New work only runs when used: EDID and DDC/CI are read when Monitor Control opens, the watchdog exists only during a countdown.
+
+**Tests:** 139 unit tests pass (27 new: EDID parsing incl. 500 random inputs, layout snapping/validation, custom-mode limits).
+
+**Found and fixed during owner testing:**
+- Generic CVT timings at non-native sizes showed static on the 320 Hz panel; the trial was undone automatically. Custom modes now send the monitor's own EDID native timing and the GPU scales (matches NVIDIA Control Panel exactly at 320 Hz).
+- Custom-resolution "Find" silently selected an existing mode higher up the page; it now applies (or creates) at once with the Keep/Revert prompt, and saved custom resolutions can be removed.
+- Display-mode prompt didn't match the other Keep/Revert dialogs; all now share one dialog (separate window only when NOXEL's window is hidden).
+- History said "1440×1080 → 1440×1080" for scaling-only changes; it now names the scaling.
+
+**Known limitations:** custom resolutions are NVIDIA-only (AMD/Intel SDK licences, see SDK licences); DDC/CI needs the monitor device enabled and DDC/CI on in the monitor's menu; custom resolutions are refused on rotated displays; everything outside NVIDIA is untested.
 
 ## Phase 3: Display Diagnostics
 

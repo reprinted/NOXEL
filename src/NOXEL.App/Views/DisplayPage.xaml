@@ -176,6 +176,7 @@
                                     <x:String>Driver / monitor default</x:String>
                                     <x:String>Stretch to fill (GPU)</x:String>
                                     <x:String>Centered, no scaling</x:String>
+                                    <x:String>Keep aspect ratio (black bars)</x:String>
                                 </ComboBox>
                                 <TextBlock x:Name="ScalingNote" Style="{StaticResource FaintText}" />
                                 <TextBlock x:Name="ModeWarning" Style="{StaticResource MutedText}" Foreground="{ThemeResource NoxelWarning}" Visibility="Collapsed" />
@@ -198,6 +199,7 @@
                                     <x:String>Scaling: driver / monitor default</x:String>
                                     <x:String>Scaling: stretch to fill (GPU)</x:String>
                                     <x:String>Scaling: centered</x:String>
+                                    <x:String>Scaling: keep aspect ratio</x:String>
                                 </ComboBox>
                                 <TextBlock Style="{StaticResource FaintText}" Text="Switching resolution doesn't by itself stretch the image. Whether 4:3 fills the screen depends on the scaling mode your GPU or monitor uses; NOXEL can request GPU stretch, but some drivers ignore it." />
                                 <Grid ColumnSpacing="8">
@@ -223,10 +225,11 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <TextBox x:Name="CustomBox" PlaceholderText="e.g. 1440x1080 or 1440x1080@240" KeyDown="OnCustomKey" AutomationProperties.Name="Custom resolution" />
-                                    <Button Grid.Column="1" Content="Find" Click="OnCustomFind" />
+                                    <Button x:Name="CustomApplyButton" Grid.Column="1" Content="Apply" Click="OnCustomFind" AutomationProperties.Name="Apply custom resolution" />
                                 </Grid>
-                                <TextBlock x:Name="CustomResult" Style="{StaticResource MutedText}" />
-                                <TextBlock Style="{StaticResource FaintText}" Text="Windows can only switch to modes the driver already offers. To add a new one (for example 1568×1080), create it in NVIDIA Control Panel, AMD Software or a tool like CRU first; it will then appear here." />
+                                <TextBlock x:Name="CustomResult" Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+                                <StackPanel x:Name="CustomSaved" Spacing="6" Visibility="Collapsed" />
+                                <TextBlock x:Name="CustomHelp" Style="{StaticResource FaintText}" TextWrapping="Wrap" Text="Modes the driver offers are applied straight away. On NVIDIA, NOXEL creates the ones it doesn't offer, within what your monitor declares; a desktop larger than the monitor is scaled down by the GPU. On AMD or Intel, create them in AMD Software or Intel Graphics Command Center (or CRU) first." />
                             </StackPanel>
                         </Border>
 

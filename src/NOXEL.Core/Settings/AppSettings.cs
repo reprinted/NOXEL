@@ -116,6 +116,8 @@ public sealed class AppSettings
 
     // Diagnostics
     public bool DiagnosticLogging { get; set; }
+    /// <summary>Monitor Control: moving one monitor's hardware (DDC/CI) brightness moves the others by the same amount.</summary>
+    public bool LinkMonitorBrightness { get; set; }
 
     public static string ModeKey(string monitorId, DisplayMode m) => $"{monitorId}|{m.Width}|{m.Height}|{m.RefreshHz}";
     public static string ResolutionKey(string monitorId, int w, int h) => $"{monitorId}|{w}|{h}";
