@@ -387,7 +387,7 @@ public class SettingsMigrationTests
     {
         var s = new AppSettings { Version = 1, RespectSystemReducedMotion = true }.Sanitized();
         Assert.False(s.RespectSystemReducedMotion);
-        Assert.Equal(2, s.Version);
+        Assert.Equal(AppSettings.CurrentVersion, s.Version);
         var explicitChoice = new AppSettings { Version = 2, RespectSystemReducedMotion = true }.Sanitized();
         Assert.True(explicitChoice.RespectSystemReducedMotion);
     }

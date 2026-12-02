@@ -16,6 +16,8 @@ public sealed class PresetFileModel
     public List<Preset> Presets { get; set; } = new();
     /// <summary>User state for built-ins (favorite flag, hotkey). Built-in values themselves ship with the app.</summary>
     public Dictionary<Guid, BuiltInOverride> BuiltInOverrides { get; set; } = new();
+    /// <summary>Fields this build doesn't know (written by another NOXEL version). Written back unchanged.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 public sealed class BuiltInOverride
@@ -33,6 +35,8 @@ public sealed class PresetStore
     private readonly string _path;
     private readonly List<Preset> _user = new();
     private readonly Dictionary<Guid, BuiltInOverride> _overrides = new();
+    /// <summary>Unknown top-level fields from the file (newer NOXEL), written back on save.</summary>
+    private Dictionary<string, JsonElement>? _fileExtra;
 
     public event EventHandler? Changed;
     public string? LoadWarning { get; private set; }
@@ -51,6 +55,7 @@ public sealed class PresetStore
         var model = JsonFile.LoadOrDefault(_path, () => new PresetFileModel(), w => LoadWarning = w);
         _user.Clear();
         _overrides.Clear();
+        _fileExtra = model.Extra;
         foreach (var p in model.Presets ?? new())
         {
             var s = PresetValidator.Sanitize(p, keepId: true);
@@ -68,9 +73,13 @@ public sealed class PresetStore
             if (!_overrides.ContainsKey(b.Id)) _overrides[b.Id] = new BuiltInOverride { IsFavorite = b.IsFavorite };
     }
 
+    /// <summary>Set during a backup restore or data-folder move: the files on disk must not be overwritten (see SettingsStore.Frozen).</summary>
+    public bool Frozen { get; set; }
+
     public void Save()
     {
-        var model = new PresetFileModel { Presets = _user.ToList(), BuiltInOverrides = new(_overrides) };
+        if (Frozen) return;
+        var model = new PresetFileModel { Presets = _user.ToList(), BuiltInOverrides = new(_overrides), Extra = _fileExtra };
         JsonFile.Save(_path, model);
     }
 

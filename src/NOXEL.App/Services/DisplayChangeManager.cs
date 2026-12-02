@@ -54,6 +54,11 @@ public sealed class DisplayChangeManager
     public event Action<PendingDisplayChange, ChangeDecision>? PendingEnded;
 
     public static string JournalPath => Path.Combine(AppPaths.Root, "recovery-display.json");
+    /// <summary>Left by the watchdog when it restored a mode itself, so a late "Keep" can't persist that change.</summary>
+    public static string WatchdogRevertedPath => Path.Combine(AppPaths.Root, "recovery-display.reverted");
+    public const string WatchdogSwitch = "--display-watchdog";
+    /// <summary>Extra time after the countdown before the watchdog acts on an unresponsive NOXEL.</summary>
+    private const int WatchdogGraceSeconds = 20;
 
     public DisplayChangeManager(DisplayService display, SettingsStore settings, DispatcherQueue ui)
     {
@@ -71,6 +76,8 @@ public sealed class DisplayChangeManager
             {
                 int r = display.RestoreRegistryMode(j.DeviceName);
                 Log.Warn($"Display journal found; restored registry mode on {j.DeviceName}: {r}");
+                ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.DisplayRecovered, MonitorId = j.MonitorId, Monitor = j.DeviceName,
+                    Summary = "Restored the saved display mode after NOXEL closed during a change." });
                 return r == DisplayConst.DISP_CHANGE_SUCCESSFUL ? "NOXEL closed before a display change was confirmed, so your previous display mode was restored." : null;
             }
         }
@@ -112,6 +119,8 @@ public sealed class DisplayChangeManager
 
         try { JsonFile.Save(JournalPath, new DisplayJournal { DeviceName = m.DeviceName, MonitorId = m.StableId }); }
         catch (Exception ex) { Log.Error("Display journal", ex); }
+        try { File.Delete(WatchdogRevertedPath); } catch { }
+        StartWatchdog(Math.Clamp(_settings.Current.ConfirmSeconds, 5, 60) + WatchdogGraceSeconds);
 
         var applied = _display.Apply(m.DeviceName, mode, scaling, persist: false);
         if (!applied.Success)
@@ -143,6 +152,13 @@ public sealed class DisplayChangeManager
         if (p is null) return Task.CompletedTask;
         Pending = null;
         _timer?.Stop();
+        if (decision == ChangeDecision.Keep && File.Exists(WatchdogRevertedPath))
+        {
+            // NOXEL stopped responding during the countdown and the watchdog already put the old mode back.
+            decision = ChangeDecision.Timeout;
+            Log.Warn("Keep arrived after the watchdog restored the previous mode; treated as reverted.");
+        }
+        try { File.Delete(WatchdogRevertedPath); } catch { }
         if (decision == ChangeDecision.Keep)
         {
             var r = _display.Persist(p.Monitor.DeviceName, p.NewMode, p.Scaling);
@@ -160,9 +176,95 @@ public sealed class DisplayChangeManager
             if (!r.Success) Log.Error("Revert failed: " + r.Message);
         }
         DeleteJournal();
+        ConfigHistory.Shared.Add(new HistoryEntry
+        {
+            Kind = decision == ChangeDecision.Keep ? HistoryKind.DisplayKept : HistoryKind.DisplayReverted,
+            MonitorId = p.Monitor.StableId, Monitor = p.Monitor.FriendlyName, Before = p.OldMode.ToString(), After = p.NewMode.ToString(),
+            Summary = decision == ChangeDecision.Keep ? $"{p.Monitor.FriendlyName}: kept {p.NewMode} (was {p.OldMode})."
+                : $"{p.Monitor.FriendlyName}: {p.NewMode} was not kept; back to {p.OldMode}.",
+        });
         PendingEnded?.Invoke(p, decision);
         p.Decision.TrySetResult(decision);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Emergency reset: reverts an unconfirmed change immediately. Safe to call from any thread (the UI may be stuck);
+    /// UI notifications are posted to the UI thread.
+    /// </summary>
+    public bool EmergencyRevert()
+    {
+        var p = Pending;
+        if (p is null) return false;
+        Pending = null;
+        var r = _display.Restore(p.Monitor.DeviceName, p.Previous);
+        if (!r.Success) Log.Error("Emergency revert failed: " + r.Message);
+        DeleteJournal();
+        _ui.TryEnqueue(() =>
+        {
+            _timer?.Stop();
+            PendingEnded?.Invoke(p, ChangeDecision.Revert);
+            p.Decision.TrySetResult(ChangeDecision.Revert);
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// Starts a small watchdog process for the countdown. If NOXEL exits or stops answering past the deadline while
+    /// the change is still unconfirmed, it restores the saved mode on its own. It ends as soon as the journal is gone.
+    /// </summary>
+    private static void StartWatchdog(int deadlineSeconds)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe is null) return;
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(deadlineSeconds).ToUnixTimeMilliseconds();
+            var psi = new System.Diagnostics.ProcessStartInfo(exe, $"{WatchdogSwitch} --pid {Environment.ProcessId} --deadline {deadline}")
+            { UseShellExecute = false, CreateNoWindow = true };
+            if (Environment.GetEnvironmentVariable("NOXEL_TEST_DATA_DIR") is { Length: > 0 } t) psi.Environment["NOXEL_TEST_DATA_DIR"] = t;
+            System.Diagnostics.Process.Start(psi)?.Dispose();
+        }
+        catch (Exception ex) { Log.Error("Display watchdog start", ex); }   // the journal still covers the next launch
+    }
+
+    /// <summary>The watchdog process (no UI, no instance lock). Returns when the change is resolved or restored.</summary>
+    public static int RunWatchdog(string[] args)
+    {
+        int pid = 0; long deadline = 0;
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            if (args[i] == "--pid") int.TryParse(args[i + 1], out pid);
+            if (args[i] == "--deadline") long.TryParse(args[i + 1], out deadline);
+        }
+        if (pid <= 0 || deadline <= 0) return 2;
+        System.Diagnostics.Process? parent = null;
+        try { parent = System.Diagnostics.Process.GetProcessById(pid); } catch { }
+        var hardStop = DateTimeOffset.UtcNow.AddMinutes(5);
+        while (DateTimeOffset.UtcNow < hardStop)
+        {
+            if (!File.Exists(JournalPath)) return 0;                         // resolved normally
+            bool parentGone = parent is null || parent.HasExited;
+            bool late = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > deadline;
+            if (parentGone || late)
+            {
+                var j = JsonFile.LoadOrDefault(JournalPath, () => new DisplayJournal());
+                if (!string.IsNullOrEmpty(j.DeviceName))
+                {
+                    int r = new DisplayService().RestoreRegistryMode(j.DeviceName);
+                    try { File.WriteAllText(WatchdogRevertedPath, DateTimeOffset.Now.ToString("o")); } catch { }
+                    Log.Warn($"Display watchdog: NOXEL {(parentGone ? "exited" : "stopped answering")} during a change; restoring the saved mode on {j.DeviceName} returned {r}");
+                    var what = parentGone ? "NOXEL closed during a display change" : "NOXEL stopped responding during a display change";
+                    ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.DisplayRecovered, MonitorId = j.MonitorId, Monitor = j.DeviceName,
+                        Summary = r == 0 ? $"{what}; the previous mode was restored."
+                                         : $"{what}; Windows refused to restore the previous mode (code {r}). Use the emergency reset or Windows display settings." });
+                }
+                try { File.Delete(JournalPath); } catch { }
+                return 0;
+            }
+            Thread.Sleep(250);
+        }
+        return 0;
     }
 
     private void StartTimer()

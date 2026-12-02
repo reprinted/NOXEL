@@ -103,7 +103,7 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, uint Virt
     }
 }
 
-public enum HotkeyAction { ToggleNativeStretched, ToggleColor, Favorite1, Favorite2, ShowWindow }
+public enum HotkeyAction { ToggleNativeStretched, ToggleColor, Favorite1, Favorite2, ShowWindow, EmergencyReset }
 
 public sealed class HotkeyBinding
 {
@@ -120,6 +120,7 @@ public static class HotkeyDefaults
         [HotkeyAction.Favorite1] = new() { Gesture = "Ctrl + Shift + 1" },
         [HotkeyAction.Favorite2] = new() { Gesture = "Ctrl + Shift + 2" },
         [HotkeyAction.ShowWindow] = new() { Gesture = null, Enabled = false },
+        [HotkeyAction.EmergencyReset] = new() { Gesture = "Ctrl + Alt + Shift + R" },
     };
 
     public static string Describe(HotkeyAction a) => a switch
@@ -129,6 +130,7 @@ public static class HotkeyDefaults
         HotkeyAction.Favorite1 => "Apply favorite preset 1",
         HotkeyAction.Favorite2 => "Apply favorite preset 2",
         HotkeyAction.ShowWindow => "Show NOXEL",
+        HotkeyAction.EmergencyReset => "Emergency reset (colors off, saved display modes back)",
         _ => a.ToString(),
     };
 }

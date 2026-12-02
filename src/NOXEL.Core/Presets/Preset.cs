@@ -21,6 +21,8 @@ public sealed record PresetDisplay
 
 public sealed record Preset
 {
+    /// <summary>Fields this build doesn't know (from another NOXEL version). Data only; written back unchanged.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; init; }
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Name { get; init; } = "Untitled";
     public string Description { get; init; } = "";

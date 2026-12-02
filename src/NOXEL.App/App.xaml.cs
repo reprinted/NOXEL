@@ -61,7 +61,11 @@ public partial class App : Application
         bool justUpdated = Program.Args.Any(a => a.Equals("--updated", StringComparison.OrdinalIgnoreCase));
         bool intro = !startupLaunch && !justUpdated && (forceIntro || ThemeService.IntroAllowed(Settings));
 
-        Controller = new NoxelController(_ui, _settingsStore);
+        // Unclean-exit detection: two crashes within 10 minutes start this session in safe mode.
+        Session = new SessionGuard(AppPaths.SessionMarker);
+        Session.Begin(forceSafeMode: Program.Args.Any(a => a.Equals("--safe-mode", StringComparison.OrdinalIgnoreCase)));
+
+        Controller = new NoxelController(_ui, _settingsStore) { SafeMode = Session.SafeMode };
         Controller.WindowRequested += OnWindowRequested;
         Controller.ExitRequested += ExitApp;
 
@@ -75,6 +79,8 @@ public partial class App : Application
 
         // Opening NOXEL again (exe, shortcut, Start menu) while it runs in the tray is a launch: play the intro.
         Program.Instance?.ListenForActivation(() => _ui.TryEnqueue(() => ShowMain(page: null, relaunch: true)));
+        // "NOXEL.exe --emergency-reset" (desktop shortcut) while NOXEL runs: reset off the UI thread.
+        Program.Instance?.ListenForEmergencyReset(() => Controller?.EmergencyResetNow("shortcut"));
 
         try
         {
@@ -214,11 +220,27 @@ public partial class App : Application
 
     // ------------------------------------------------------------ exit
 
+    public static SessionGuard? Session { get; private set; }
+
+    /// <summary>Starts a fresh NOXEL (it waits for this one to exit) and exits this one cleanly.</summary>
+    public void RestartApp()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe is not null)
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, $"--restart-after {Environment.ProcessId}") { UseShellExecute = false })?.Dispose();
+        }
+        catch (Exception ex) { Log.Error("Restart", ex); }
+        ExitApp();
+    }
+
     public void ExitApp()
     {
         if (IsExiting) return;
         IsExiting = true;
         Log.Info("NOXEL exiting");
+        Session?.End();
         if (_main is not null) WindowHelper.SavePlacement(_main, Settings.MainPlacement);
         _compact?.SavePlacement();
         try { Controller?.Shutdown(); } catch (Exception ex) { Log.Crash("Shutdown", ex); }

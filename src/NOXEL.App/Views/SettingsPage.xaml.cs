@@ -37,6 +37,7 @@ public sealed partial class SettingsPage : Page
             _c.Updates.Changed += RefreshUpdates;
             _c.Hotkeys.RegistrationChanged += RefreshHotkeyErrors;
             _c.MonitorsChanged += RefreshDisplay;
+            ConfigHistory.Shared.Changed += OnHistoryChanged;
             Load();
         };
         Unloaded += (_, _) =>
@@ -44,6 +45,7 @@ public sealed partial class SettingsPage : Page
             _c.Updates.Changed -= RefreshUpdates;
             _c.Hotkeys.RegistrationChanged -= RefreshHotkeyErrors;
             _c.MonitorsChanged -= RefreshDisplay;
+            ConfigHistory.Shared.Changed -= OnHistoryChanged;
         };
     }
 
@@ -97,6 +99,7 @@ public sealed partial class SettingsPage : Page
             AboutVersion.Text = $"Version {asm.GetName().Version?.ToString(3)} · build {info}";
             var company = asm.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company;
             AboutDeveloper.Text = "Developer: " + (string.IsNullOrWhiteSpace(company) ? "not specified" : company);
+            LoadRecovery();
         }
         finally { _updating = false; }
     }

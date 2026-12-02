@@ -119,9 +119,11 @@ public sealed class ColorService
     /// <summary>Turns every effect off and restores the original driver/ramp state.</summary>
     public void Disable()
     {
+        // Vibrance and ramps first: they don't need the native host thread. The matrix is last, so a stuck host thread
+        // (emergency reset from an unresponsive NOXEL) can't stop the other two from being restored.
         try { if (_vibrance.IsApplied) _vibrance.Restore(); } catch (Exception ex) { Log.Error("Vibrance restore", ex); }
-        try { _host.Invoke(() => _matrix.Shutdown()); } catch (Exception ex) { Log.Error("Matrix shutdown", ex); }
         try { if (_ramp.IsApplied) _ramp.Restore(); } catch (Exception ex) { Log.Error("Ramp restore", ex); }
+        try { _host.Invoke(() => _matrix.Shutdown()); } catch (Exception ex) { Log.Error("Matrix shutdown", ex); }
         Applied = null;
         DeleteJournal();
     }
@@ -232,6 +234,40 @@ public sealed class ColorService
     {
         try { File.Delete(AppPaths.RecoveryJournal); } catch { }
         _journalWritten = false;
+    }
+
+    /// <summary>
+    /// Restores colors from the recovery journal without a running NOXEL ("NOXEL.exe --emergency-reset" when NOXEL
+    /// isn't open). Vibrance and gamma ramps are the only effects that outlive NOXEL; the color matrix ends with it.
+    /// </summary>
+    public static bool RecoverJournalStandalone()
+    {
+        if (!File.Exists(AppPaths.RecoveryJournal)) return false;
+        var j = JsonFile.LoadOrDefault(AppPaths.RecoveryJournal, () => new ColorRecoveryJournal());
+        foreach (var (dev, b64) in j.RampOriginals)
+        {
+            try
+            {
+                var bytes = Convert.FromBase64String(b64);
+                if (bytes.Length != 1536) continue;
+                var ramp = new ushort[768];
+                Buffer.BlockCopy(bytes, 0, ramp, 0, 1536);
+                GammaRampEngine.TryWrite(dev, ramp);
+            }
+            catch (FormatException) { }
+        }
+        try
+        {
+            var vib = new NvidiaVibranceEngine();
+            if (j.VibranceOriginals.Count > 0 && vib.Initialize())
+            {
+                foreach (var (dev, level) in j.VibranceOriginals) vib.SetOriginal(dev, level);
+                vib.Restore();
+            }
+        }
+        catch (Exception ex) { Log.Error("Vibrance recovery", ex); }
+        try { File.Delete(AppPaths.RecoveryJournal); } catch { }
+        return true;
     }
 
     private void RecoverFromJournal()

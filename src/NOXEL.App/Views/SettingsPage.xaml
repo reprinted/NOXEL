@@ -148,6 +148,33 @@
                 </StackPanel>
             </Border>
 
+            <!-- Recovery and backup -->
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Recovery and backup" Style="{StaticResource CardTitle}" />
+                    <TextBlock Text="Emergency reset" Style="{StaticResource BodyText}" FontWeight="SemiBold" />
+                    <TextBlock x:Name="EmergencyText" Style="{StaticResource FaintText}" TextWrapping="Wrap" />
+                    <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="230" ItemHeight="44">
+                        <Button Content="Reset now" Click="OnEmergencyResetNow" />
+                        <Button Content="Create desktop shortcut" Click="OnCreateEmergencyShortcut"
+                                ToolTipService.ToolTip="A shortcut that runs the emergency reset, even when NOXEL isn't open" />
+                    </VariableSizedWrapGrid>
+                    <TextBlock Text="Backup" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,6,0,0" />
+                    <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
+                               Text="One file with your settings, presets and change history. Restoring checks the file first and backs up your current settings before replacing them." />
+                    <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="230" ItemHeight="44">
+                        <Button Content="Back up settings…" Click="OnBackup" />
+                        <Button Content="Restore from backup…" Click="OnRestoreBackup" />
+                    </VariableSizedWrapGrid>
+                    <TextBlock Text="Storage" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,6,0,0" />
+                    <TextBlock x:Name="EditionText" Style="{StaticResource FaintText}" TextWrapping="Wrap" />
+                    <ToggleSwitch x:Name="PortableSwitch" Header="Keep settings next to NOXEL.exe (portable)" Toggled="OnPortableToggled" />
+                    <TextBlock Text="Recent changes" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,6,0,0" />
+                    <TextBlock x:Name="HistoryEmpty" Style="{StaticResource FaintText}" Text="Display, color and preset changes will be listed here." />
+                    <StackPanel x:Name="HistoryList" Spacing="10" />
+                </StackPanel>
+            </Border>
+
             <!-- Updates -->
             <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="10">

@@ -45,6 +45,8 @@ public sealed unsafe class NativeHost : IDisposable
 
     public event Action<int>? HotkeyPressed;
     public event Action<SystemSignal>? Signal;
+    /// <summary>Windows is signing out or shutting down. Raised synchronously on the host thread: keep it short.</summary>
+    public event Action? SessionEnding;
     public event Action? TrayActivated;
     public event Action<int>? TrayCommand;
     /// <summary>Builds the tray menu when it opens. Called on the host thread; must be thread-safe.</summary>
@@ -121,6 +123,9 @@ public sealed unsafe class NativeHost : IDisposable
                 return true;
             case WM_DISPLAYCHANGE:
                 Signal?.Invoke(SystemSignal.DisplayChanged);
+                return false;
+            case 0x0016 /* WM_ENDSESSION */ when wParam != IntPtr.Zero:
+                try { SessionEnding?.Invoke(); } catch { }
                 return false;
             case WM_DEVICECHANGE when (int)wParam == DBT_DEVNODES_CHANGED:
                 Signal?.Invoke(SystemSignal.DevicesChanged);

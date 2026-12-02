@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 reprinted
 
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Noxel.Core.Color;
 using Noxel.Core.Display;
 using Noxel.Core.Hotkeys;
@@ -39,7 +41,15 @@ public sealed class WindowPlacement
 
 public sealed class AppSettings
 {
-    public int Version { get; set; } = 2;
+    /// <summary>
+    /// Settings schema version. 1–2: v1.0.x. 3: Phase 0 (emergency reset hotkey, history, portable mode).
+    /// Older files are backed up, then migrated step by step in <see cref="Sanitized"/>; a file written by a newer NOXEL
+    /// keeps its version and every field this build doesn't know (<see cref="Extra"/>), so nothing is lost either way.
+    /// </summary>
+    public const int CurrentVersion = 3;
+    public int Version { get; set; } = CurrentVersion;
+    /// <summary>Fields this build doesn't know (from a newer or older NOXEL). Written back unchanged.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 
     // Appearance
     public ThemePreference Theme { get; set; } = ThemePreference.Dark;
@@ -121,6 +131,11 @@ public sealed class AppSettings
             RespectSystemReducedMotion = false;
             Version = 2;
         }
+        if (Version < 3)
+        {
+            // 3: the emergency reset hotkey is added by the hotkey defaults below; nothing else changes meaning.
+            Version = 3;
+        }
         GlassIntensity = Math.Clamp(double.IsFinite(GlassIntensity) ? GlassIntensity : 70, 0, 100);
         WorkingColor = (WorkingColor ?? ColorSettings.Default).Clamped();
         if (!IsHex(AccentHex)) AccentHex = "#9B7BFF";
@@ -149,15 +164,53 @@ public sealed class SettingsStore
     public string? LoadWarning { get; private set; }
     public event EventHandler? Saved;
 
+    /// <summary>Set when this load upgraded an older settings file (its version before migration).</summary>
+    public int? MigratedFrom { get; private set; }
+    /// <summary>The file was written by a newer NOXEL; it is read as-is and its unknown fields are preserved.</summary>
+    public bool FromNewerVersion { get; private set; }
+
     public SettingsStore(string path) { _path = path; }
 
     public void Load()
     {
-        Current = JsonFile.LoadOrDefault(_path, () => new AppSettings(), w => LoadWarning = w).Sanitized();
+        var loaded = JsonFile.LoadOrDefault(_path, () => new AppSettings(), w => LoadWarning = w);
+        int from = loaded.Version;
+        FromNewerVersion = from > AppSettings.CurrentVersion;
+        if (from < AppSettings.CurrentVersion && File.Exists(_path))
+        {
+            BackupBeforeMigration(_path, from);
+            MigratedFrom = from;
+        }
+        Current = loaded.Sanitized();
+        // Write the upgraded file now (the old one is backed up), so the upgrade happens and is recorded only once.
+        if (MigratedFrom is not null)
+        {
+            try { JsonFile.Save(_path, Current); } catch (Exception ex) { Log.Error("Saving upgraded settings", ex); }
+        }
     }
+
+    /// <summary>Keeps a copy of the settings file as it was before an upgrade (the newest five are kept).</summary>
+    private static void BackupBeforeMigration(string path, int from)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.Backups);
+            File.Copy(path, Path.Combine(AppPaths.Backups, $"settings-v{from}-{DateTime.Now:yyyyMMdd-HHmmss}.json"), overwrite: true);
+            foreach (var old in new DirectoryInfo(AppPaths.Backups).GetFiles("settings-v*.json").OrderByDescending(f => f.LastWriteTimeUtc).Skip(5))
+                old.Delete();
+        }
+        catch (Exception ex) { Log.Error("Settings backup before upgrade", ex); }
+    }
+
+    /// <summary>
+    /// Set while a backup restore or a data-folder move hands over to a restarted NOXEL: the files on disk are the
+    /// new truth, so this instance must not overwrite them with its in-memory settings while exiting.
+    /// </summary>
+    public bool Frozen { get; set; }
 
     public void Save()
     {
+        if (Frozen) return;
         try
         {
             JsonFile.Save(_path, Current);

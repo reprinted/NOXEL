@@ -112,9 +112,15 @@ public sealed class NoxelController
         Changes = new DisplayChangeManager(Display, SettingsStore, Ui);
         Hotkeys = new HotkeyService(Host, SettingsStore, Presets);
         Presets.Changed += (_, _) => { Hotkeys.RegisterAll(); UpdateTray(); PresetsChanged?.Invoke(); };
-        Hotkeys.ActionPressed += a => Ui.TryEnqueue(() => _ = OnHotkeyAsync(a));
+        // The emergency reset runs straight from the hotkey thread, so it still works when the UI is stuck.
+        Hotkeys.ActionPressed += a =>
+        {
+            if (a == HotkeyAction.EmergencyReset) ThreadPool.QueueUserWorkItem(_ => EmergencyResetNow("hotkey"));
+            else Ui.TryEnqueue(() => _ = OnHotkeyAsync(a));
+        };
         Hotkeys.PresetPressed += id => Ui.TryEnqueue(() => _ = ApplyPresetAsync(id, fromHotkey: true));
         Host.Signal += s => Ui.TryEnqueue(() => OnSignal(s));
+        Host.SessionEnding += () => App.Session?.End();   // a Windows sign-out or shutdown is a clean exit, not a crash
         Host.TrayActivated += () => Ui.TryEnqueue(() => WindowRequested?.Invoke(WindowRequest.Toggle));
         Host.TrayCommand += id => Ui.TryEnqueue(() => OnTrayCommand(id));
         Host.TrayMenuProvider = () => _traySnapshot;
@@ -127,17 +133,25 @@ public sealed class NoxelController
             StartupRegistration.SetEnabled(true); // exe moved since last run: refresh the path
 
         ResetBlockedGamma(notify: false);
-        if (Settings.ColorEnabled && Settings.ReapplyLookOnStartup) ApplyColorInternal(report: false);
+        if (SafeMode) Settings.ColorEnabled = false;   // safe mode: nothing is re-applied automatically
+        else if (Settings.ColorEnabled && Settings.ReapplyLookOnStartup) ApplyColorInternal(report: false);
         else Settings.ColorEnabled = false;
 
         IsReady = true;
         UpdateTray();
         Ready?.Invoke();
         if (displayRecovery is not null) Raise("Display restored", displayRecovery, NoticeKind.Warning);
-        if (startupLaunch && Settings.DefaultPresetId is { } startupPreset && Presets.Find(startupPreset) is not null)
+        if (!SafeMode && startupLaunch && Settings.DefaultPresetId is { } startupPreset && Presets.Find(startupPreset) is not null)
             _ = ApplyPresetAsync(startupPreset, fromHotkey: true);
         if (Presets.LoadWarning is not null) Raise("Presets", Presets.LoadWarning, NoticeKind.Warning);
         if (SettingsStore.LoadWarning is not null) Raise("Settings", SettingsStore.LoadWarning, NoticeKind.Warning);
+        if (SafeMode)
+        {
+            Raise("Safe mode", "NOXEL closed unexpectedly twice in a row, so it started without re-applying your look or startup preset. Everything else works normally.", NoticeKind.Warning);
+            ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.SafeMode, Summary = "Started in safe mode after repeated unexpected exits." });
+        }
+        if (SettingsStore.MigratedFrom is { } from)
+            ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.SettingsUpgraded, Summary = $"Settings upgraded from version {from} to {AppSettings.CurrentVersion}; the old file was backed up." });
     }
 
     // ======================= Monitors =======================
@@ -214,6 +228,7 @@ public sealed class NoxelController
         ColorApplyResult? r = null;
         if (on) r = ApplyColorInternal(report: true);
         else Color.Disable();
+        ConfigHistory.Shared.Add(new HistoryEntry { Kind = on ? HistoryKind.ColorOn : HistoryKind.ColorOff, Summary = on ? $"Color effects on ({ActivePresetLabel})." : "Color effects off." });
         Raise(on ? "Color effects on" : "Color effects off", on ? ActivePresetLabel : "Original colors restored.", NoticeKind.Success, quietWhenHidden: true);
         SaveSoon();
         UpdateTray();
@@ -358,6 +373,7 @@ public sealed class NoxelController
             Raise(p.Name, "Applied, with limits: " + string.Join(" ", colorResult.Problems.Distinct()), NoticeKind.Warning, fromHotkey);
         else
             Raise(p.Name, "Preset applied.", NoticeKind.Success, quietWhenHidden: true);
+        ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.PresetApplied, Summary = $"Applied preset \"{p.Name}\"." });
         return true;
     }
 
@@ -480,6 +496,7 @@ public sealed class NoxelController
             case HotkeyAction.Favorite1: await ApplyFavoriteAsync(0); break;
             case HotkeyAction.Favorite2: await ApplyFavoriteAsync(1); break;
             case HotkeyAction.ShowWindow: WindowRequested?.Invoke(WindowRequest.Main); break;
+            case HotkeyAction.EmergencyReset: break;   // handled off the UI thread (see the ActionPressed hook)
         }
     }
 
@@ -607,8 +624,45 @@ public sealed class NoxelController
     }
 
     /// <summary>Best effort from a crash handler (any thread).</summary>
+    /// <summary>Crash path: colors back, and an unconfirmed display change reverted, before the process ends.</summary>
     public void EmergencyRestore()
     {
+        try { Changes?.EmergencyRevert(); } catch { }
         try { Color?.Shutdown(); } catch { }
+    }
+
+    /// <summary>Started in safe mode (repeated unexpected exits, or --safe-mode).</summary>
+    public bool SafeMode { get; set; }
+
+    private int _resetting;
+    /// <summary>
+    /// Emergency reset (hotkey, desktop shortcut, Settings button). Runs on a background thread and touches the UI only
+    /// through the dispatcher, so it works when the window is unresponsive. Only returns to the last confirmed state.
+    /// </summary>
+    public void EmergencyResetNow(string source)
+    {
+        if (Interlocked.Exchange(ref _resetting, 1) == 1) return;
+        try
+        {
+            Log.Warn($"Emergency reset ({source})");
+            bool reverted = false; int modes = 0;
+            try { reverted = Changes?.EmergencyRevert() == true; } catch (Exception ex) { Log.Error("Emergency: pending change", ex); }
+            try { modes = EmergencyReset.RestoreSavedModes(Display); } catch (Exception ex) { Log.Error("Emergency: saved modes", ex); }
+            try { MonitorControlService.RecoverPendingLayout(); } catch (Exception ex) { Log.Error("Emergency: layout", ex); }
+            // Colors: vibrance and ramps restore on this thread; the matrix needs the host thread, so cap the wait.
+            try { if (Color is { } c) Task.Run(c.Disable).Wait(TimeSpan.FromSeconds(4)); } catch (Exception ex) { Log.Error("Emergency: colors", ex); }
+            var summary = "Colors back to original" + (reverted ? ", the unconfirmed display change reverted" : "") + (modes > 0 ? $", {modes} display{(modes == 1 ? "" : "s")} back to the saved mode" : "") + ".";
+            ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.EmergencyReset, Summary = $"Emergency reset ({source}): {summary}" });
+            Ui.TryEnqueue(() =>
+            {
+                Settings.ColorEnabled = false;
+                SaveSoon();
+                RefreshMonitors();
+                UpdateTray();
+                ColorChanged?.Invoke();
+                Raise("Emergency reset", summary, NoticeKind.Warning);
+            });
+        }
+        finally { Interlocked.Exchange(ref _resetting, 0); }
     }
 }
