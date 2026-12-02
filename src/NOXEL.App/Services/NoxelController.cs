@@ -55,6 +55,41 @@ public sealed class NoxelController
     public event Action? Ready;
     public event Action? MonitorsChanged;
     public event Action? ColorChanged;
+    /// <summary>Gaming Safety Mode or acknowledgments changed.</summary>
+    public event Action? SafetyChanged;
+
+    /// <summary>Feature compatibility and safety (Noxel.Core.Safety): Gaming Safety Mode and acknowledgments.</summary>
+    public Noxel.Core.Safety.SafetyGate Safety => _safety ??= new(() => Settings.SafetyAcks, () => Settings.GamingSafetyMode);
+    private Noxel.Core.Safety.SafetyGate? _safety;
+
+    /// <summary>Why color effects can't be turned on right now (Gaming Safety Mode), or null.</summary>
+    public string? ColorBlockedReason => Safety.WhyBlocked(Noxel.Core.Safety.SafetyRegistry.ColorEffects);
+
+    /// <summary>Gaming Safety Mode: everything with a safety level above None goes off and stays off.</summary>
+    public void SetGamingSafetyMode(bool on)
+    {
+        if (Settings.GamingSafetyMode == on) return;
+        Settings.GamingSafetyMode = on;
+        if (on && Settings.ColorEnabled && ColorBlockedReason is not null) { Settings.ColorEnabled = false; LookOff(); UpdateTray(); ColorChanged?.Invoke(); }
+        // Sensitive features (LUT Approximation) follow the mode; standard color effects stay as they are.
+        else if (Settings.ColorEnabled) ApplyColorInternal(report: false);
+        ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.MonitorControl, Summary = on ? "Gaming Safety Mode turned on." : "Gaming Safety Mode turned off." });
+        Raise("Gaming Safety Mode", on ? "On. Potentially sensitive features stay off." : "Off. Potentially sensitive features can be turned on (each asks first).", NoticeKind.Info);
+        SaveSoon();
+        SafetyChanged?.Invoke();
+    }
+
+    /// <summary>An acknowledgment was given (or the safety state changed outside this class).</summary>
+    public void NotifySafetyChanged() { SaveSoon(); SafetyChanged?.Invoke(); }
+
+    /// <summary>Forgets every saved compatibility acknowledgment. Returns how many there were.</summary>
+    public int ResetSafetyAcknowledgments()
+    {
+        int n = Safety.ResetAll();
+        SaveSoon();
+        SafetyChanged?.Invoke();
+        return n;
+    }
     public event Action? PresetsChanged;
     public event Action<Notice>? NoticeRaised;
     public event Action<string>? NoticeDismissed;
@@ -108,6 +143,12 @@ public sealed class NoxelController
             Presets.Load();
             Host = new NativeHost();
             Monitors = Display.Enumerate();
+            _hdrSignature = HdrSignature();
+            // A Windows LUT profile left by a NOXEL that crashed or was killed goes back first.
+            if (LutService.RecoverFromJournal())
+                displayRecovery = (displayRecovery is null ? "" : displayRecovery + " ") + "A LUT color profile NOXEL had set was removed after NOXEL closed unexpectedly.";
+            if (HdrColorService.RecoverFromJournal())
+                displayRecovery = (displayRecovery is null ? "" : displayRecovery + " ") + "An HDR color profile NOXEL had set was removed after NOXEL closed unexpectedly.";
             Color = new ColorService(Host);
             Color.Initialize(Monitors);
         });
@@ -137,9 +178,10 @@ public sealed class NoxelController
 
         ResetBlockedGamma(notify: false);
         if (SafeMode) Settings.ColorEnabled = false;   // safe mode: nothing is re-applied automatically
-        else if (Settings.ColorEnabled && Settings.ReapplyLookOnStartup) ApplyColorInternal(report: false);
+        else if (Settings.ColorEnabled && Settings.ReapplyLookOnStartup && ColorBlockedReason is null) ApplyColorInternal(report: false);
         else Settings.ColorEnabled = false;
 
+        ScheduleNightWarmth();
         IsReady = true;
         UpdateTray();
         Ready?.Invoke();
@@ -187,6 +229,16 @@ public sealed class NoxelController
                 {
                     RefreshMonitors();
                     Color.OnTopologyChanged(Monitors);
+                    // HDR turned on or off somewhere: the SDR LUT profile and the HDR look follow.
+                    var hdrSig = HdrSignature();
+                    if (hdrSig != _hdrSignature)
+                    {
+                        _hdrSignature = hdrSig;
+                        _mhc2Key = null;
+                        _hdrKey = null;
+                        if (Settings.ColorEnabled) ApplyColorInternal(report: false);
+                        HdrColorChanged?.Invoke();
+                    }
                     ResetBlockedGamma(notify: true);
                     ColorChanged?.Invoke();
                     // A monitor device that was just enabled can take a moment before Windows accepts gamma ramps.
@@ -201,8 +253,10 @@ public sealed class NoxelController
                 break;
             case SystemSignal.SessionUnlocked:
             case SystemSignal.Resumed:
+                // The clock jumped while asleep: bring night warmth up to date, then re-arm its timer.
+                Ui.TryEnqueue(() => { if (Settings.NightWarmth.Enabled && Settings.ColorEnabled) ApplyColorInternal(report: false); ScheduleNightWarmth(); });
                 // Windows (and some drivers) reset color state on unlock / resume; turn the look back on.
-                Debounce(ref _reapplyTimer, TimeSpan.FromSeconds(1.5), () => { if (Settings.ColorEnabled) Color.Reapply(); });
+                Debounce(ref _reapplyTimer, TimeSpan.FromSeconds(1.5), () => { if (Settings.ColorEnabled) { Color.Reapply(); _hdrKey = null; ApplyHdr(_hdrLook); } });
                 break;
         }
     }
@@ -211,14 +265,27 @@ public sealed class NoxelController
 
     public ColorSettings WorkingColor => Settings.WorkingColor;
     public bool ColorEnabled => Settings.ColorEnabled;
-    public ColorCapabilities ColorCaps => Color?.Capabilities ?? new ColorCapabilities();
+    /// <summary>
+    /// What the controls can do. With HDR on, Windows ignores the matrix and gamma ramp; when "Look in HDR" is on, the
+    /// HDR profile carries those controls instead, so they stay usable.
+    /// </summary>
+    public ColorCapabilities ColorCaps
+    {
+        get
+        {
+            var caps = Color?.Capabilities ?? new ColorCapabilities();
+            return caps.HdrActive && Settings.HdrColor
+                ? caps with { MatrixAvailable = true, MatrixReason = "", RampAvailable = true, RampReason = "" }
+                : caps;
+        }
+    }
 
     public ColorApplyResult? SetWorkingColor(ColorSettings s, bool markModified = true)
     {
         Settings.WorkingColor = s.Clamped();
         if (markModified) ActivePresetModified = true;
         ColorApplyResult? r = null;
-        if (Settings.ColorEnabled) r = Color.Apply(Settings.WorkingColor);
+        if (Settings.ColorEnabled) r = ApplyLook(Settings.WorkingColor);
         SaveSoon();
         ColorChanged?.Invoke();
         return r;
@@ -227,10 +294,16 @@ public sealed class NoxelController
     public ColorApplyResult? SetColorEnabled(bool on)
     {
         if (on == Settings.ColorEnabled && (on == Color.IsActive)) return Color.LastResult;
+        if (on && ColorBlockedReason is { } blocked)
+        {
+            Raise("Color effects", blocked, NoticeKind.Info);
+            ColorChanged?.Invoke();   // switches showing "on" go back to off
+            return null;
+        }
         Settings.ColorEnabled = on;
         ColorApplyResult? r = null;
         if (on) r = ApplyColorInternal(report: true);
-        else Color.Disable();
+        else LookOff();
         ConfigHistory.Shared.Add(new HistoryEntry { Kind = on ? HistoryKind.ColorOn : HistoryKind.ColorOff, Summary = on ? $"Color effects on ({ActivePresetLabel})." : "Color effects off." });
         Raise(on ? "Color effects on" : "Color effects off", on ? ActivePresetLabel : "Original colors restored.", NoticeKind.Success, quietWhenHidden: true);
         SaveSoon();
@@ -246,9 +319,9 @@ public sealed class NoxelController
     /// </summary>
     private void ResetBlockedGamma(bool notify)
     {
-        if (Color.Capabilities.RampAvailable || Settings.WorkingColor.GammaIsDefault) return;
-        Settings.WorkingColor = Settings.WorkingColor with { Gamma = ColorSettings.GammaRange.Default };
-        if (Settings.ColorEnabled) Color.Apply(Settings.WorkingColor);
+        if (Color.Capabilities.RampAvailable || Settings.WorkingColor.RampIsDefault) return;
+        Settings.WorkingColor = Settings.WorkingColor with { Gamma = ColorSettings.GammaRange.Default, DarkBoost = 0, Highlights = 0 };
+        if (Settings.ColorEnabled) ApplyLook(Settings.WorkingColor);
         SaveSoon();
         if (notify)
             Raise("Gamma reset", "Gamma is back to 1.00 because Windows no longer allows gamma changes on this display.",
@@ -272,7 +345,7 @@ public sealed class NoxelController
     public void RetryColorEngines()
     {
         Color.Reprobe(Monitors);
-        if (Settings.ColorEnabled) Color.Apply(Settings.WorkingColor);
+        if (Settings.ColorEnabled) ApplyLook(Settings.WorkingColor);
         ColorChanged?.Invoke();
         var caps = Color.Capabilities;
         Raise("Color engines checked", caps.MatrixAvailable ? "The color matrix is available." : caps.MatrixReason, caps.MatrixAvailable ? NoticeKind.Success : NoticeKind.Warning);
@@ -282,15 +355,277 @@ public sealed class NoxelController
     public void Compare(bool showOriginal)
     {
         if (!Settings.ColorEnabled) return;
-        if (showOriginal) Color.Disable();
-        else Color.Apply(Settings.WorkingColor);
+        if (showOriginal) LookOff();
+        else ApplyLook(Settings.WorkingColor);
     }
 
     private ColorApplyResult ApplyColorInternal(bool report)
     {
-        var r = Color.Apply(Settings.WorkingColor);
+        var r = ApplyLook(Settings.WorkingColor);
         if (report && !r.Success) Raise("Some color settings weren't applied", string.Join(" ", r.Problems.Distinct()), NoticeKind.Warning);
         return r;
+    }
+
+    // ======================= LUT Approximation =======================
+
+    /// <summary>What LUT Approximation is doing right now (for the UI).</summary>
+    public sealed record LutState(Noxel.Core.Color.Lut.LutSelection? Selection, Noxel.Core.Color.Lut.LutApproximation? Fit, bool Active, string? Message);
+    public LutState Lut { get; private set; } = new(null, null, false, null);
+    public event Action? LutChanged;
+    private string? _mhc2Key;
+
+    /// <summary>Applies the look: the LUT (Windows profile or NOXEL's engines) is prepared first, then the color engines.</summary>
+    private ColorApplyResult ApplyLook(Noxel.Core.Color.ColorSettings look)
+    {
+        PrepareLut();
+        // Sensitive parts (saturation above 200 %, Dark Boost, Highlights) only when allowed: Gaming Safety Mode off
+        // and acknowledged. Otherwise they are applied as neutral; the saved look keeps the user's values.
+        var applied = Noxel.Core.Color.ColorSafety.Restrict(look, SensitiveAllowed);
+        // Night warmth (blue-light filter) on top of the look, by schedule.
+        double night = NightFactor;
+        if (night > 0) applied = applied with { Temperature = Math.Clamp(applied.Temperature + Settings.NightWarmth.Warmth * night, -100, 100) };
+        ApplyHdr(applied);
+        return Color.Apply(applied);
+    }
+
+    // ======================= HDR look (Beta) =======================
+
+    private string? _hdrKey, _hdrSignature;
+    private Noxel.Core.Color.ColorSettings _hdrLook = Noxel.Core.Color.ColorSettings.Default;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _hdrTimer;
+    private int _hdrSeq;
+    public event Action? HdrColorChanged;
+
+    /// <summary>What the HDR look did per HDR display (empty when off or no HDR display).</summary>
+    public IReadOnlyList<HdrColorService.DisplayResult> HdrResults { get; private set; } = Array.Empty<HdrColorService.DisplayResult>();
+
+    public bool AnyHdrDisplay => Monitors.Any(m => m.IsActive && m.HdrEnabled);
+
+    private string HdrSignature() => string.Join("|", Monitors.Where(m => m.IsActive && m.HdrEnabled).Select(m => $"{m.TargetAdapter}:{m.SourceId}"));
+
+    /// <summary>
+    /// The look on HDR displays through a Windows HDR profile. Coalesced (profiles are files Windows installs, so a
+    /// slider drag applies at most a few times a second) and run off the UI thread.
+    /// </summary>
+    private void ApplyHdr(Noxel.Core.Color.ColorSettings applied)
+    {
+        _hdrLook = applied;
+        bool wanted = Settings.HdrColor && Settings.ColorEnabled && AnyHdrDisplay;
+        if (!wanted)
+        {
+            _hdrKey = null;
+            bool had = HdrColorService.Active || HdrResults.Count > 0;
+            HdrResults = Array.Empty<HdrColorService.DisplayResult>();
+            _hdrTimer?.Stop();
+            ++_hdrSeq;
+            if (HdrColorService.Active) { try { HdrColorService.RemoveAll(); } catch (Exception ex) { Log.Error("HDR profile restore", ex); } }
+            if (had) HdrColorChanged?.Invoke();
+            return;
+        }
+        var lut = Lut is { Active: true, Selection: { } sel } ? LutService.Fit(sel, Noxel.Core.Color.Lut.LutBackend.WindowsMhc2) : null;
+        if (lut is { Accuracy.Grade: Noxel.Core.Color.Lut.LutGrade.Rejected }) lut = null;
+        var key = Noxel.Core.Color.LookCode.Encode(applied) + "|" + (lut is null ? "" : $"{Lut.Selection!.Id}:{lut.Intensity:0.00}") + "|" + HdrSignature();
+        if (key == _hdrKey) return;
+        _hdrKey = key;
+        if (_hdrTimer is null)
+        {
+            _hdrTimer = Ui.CreateTimer();
+            _hdrTimer.IsRepeating = false;
+            _hdrTimer.Interval = TimeSpan.FromMilliseconds(250);
+        }
+        _hdrPending = (applied, lut, Monitors);
+        if (_hdrTimer.IsRunning) return;
+        _hdrTimer.Tick -= OnHdrTimer;
+        _hdrTimer.Tick += OnHdrTimer;
+        _hdrTimer.Start();
+    }
+
+    private (Noxel.Core.Color.ColorSettings Look, Noxel.Core.Color.Lut.LutApproximation? Lut, IReadOnlyList<MonitorInfo> Displays) _hdrPending;
+
+    private void OnHdrTimer(object? sender, object e)
+    {
+        var (look, lut, displays) = _hdrPending;
+        int seq = ++_hdrSeq;
+        Task.Run(() =>
+        {
+            if (Volatile.Read(ref _hdrSeq) != seq) return;   // turned off or superseded meanwhile
+            List<HdrColorService.DisplayResult> r;
+            try { r = HdrColorService.Apply(look, lut, displays, () => Volatile.Read(ref _hdrSeq) == seq); }
+            catch (Exception ex) { Log.Error("HDR look", ex); r = new() { new("HDR", false, "NOXEL couldn't apply the look in HDR: " + ex.Message) }; }
+            Ui.TryEnqueue(() =>
+            {
+                if (seq != _hdrSeq) return;   // a newer change is on its way
+                HdrResults = r;
+                if (r.Any(x => !x.Applied)) _hdrKey = null;   // retry on the next change
+                HdrColorChanged?.Invoke();
+            });
+        });
+    }
+
+    /// <summary>Turns the HDR look on or off (applies right away when color effects are on).</summary>
+    public void SetHdrColor(bool on)
+    {
+        Settings.HdrColor = on;
+        _hdrKey = null;
+        if (Settings.ColorEnabled) ApplyColorInternal(report: false); else ApplyHdr(_hdrLook);
+        ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.ColorOn, Summary = on ? "Look in HDR turned on (Beta)." : "Look in HDR turned off." });
+        SaveSoon();
+        HdrColorChanged?.Invoke();
+        ColorChanged?.Invoke();   // the controls' availability depends on it
+    }
+
+    // ======================= Night warmth (blue-light filter) =======================
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _nightTimer;
+    public event Action? NightWarmthChanged;
+
+    /// <summary>How much of the night warmth applies right now (0..1).</summary>
+    public double NightFactor => Noxel.Core.Color.NightWarmth.Factor(Settings.NightWarmth, DateTime.Now, TimeZoneInfo.Local.GetUtcOffset(DateTime.Now));
+
+    /// <summary>Plain status for the UI, e.g. "On now (until 07:00)" or "Starts at 21:00".</summary>
+    public string NightWarmthStatus
+    {
+        get
+        {
+            var s = Settings.NightWarmth;
+            if (!s.Enabled) return "Off.";
+            var now = DateTime.Now;
+            var off = TimeZoneInfo.Local.GetUtcOffset(now);
+            if (s.FollowSun && (s.Latitude is null || s.Longitude is null)) return "Enter your latitude and longitude to follow sunset and sunrise.";
+            var w = Noxel.Core.Color.NightWarmth.Window(s, now.Date, off);
+            if (w is null) return "The sun doesn't set at this location today, so no warmth is added.";
+            double f = NightFactor;
+            string Hm(TimeSpan t) => DateTime.Today.Add(t).ToString("t");
+            var yesterday = Noxel.Core.Color.NightWarmth.Window(s, now.Date.AddDays(-1), off);
+            var end = f > 0 && now.TimeOfDay < (yesterday ?? w.Value).End ? (yesterday ?? w.Value).End : w.Value.End;
+            string col = Settings.ColorEnabled ? "" : " Color effects are off, so nothing is shown.";
+            return (f >= 0.999 ? $"On now, until {Hm(end)}." : f > 0 ? $"Fading ({f:P0}), until {Hm(end)}." : $"Starts at {Hm(w.Value.Start)}, ends at {Hm(w.Value.End)}.") + col;
+        }
+    }
+
+    public void SetNightWarmth(Noxel.Core.Color.NightWarmthSettings s)
+    {
+        Settings.NightWarmth = s.Sanitized();
+        if (Settings.NightWarmth.Enabled && !Settings.ColorEnabled) SetColorEnabled(true);
+        else if (Settings.ColorEnabled) ApplyColorInternal(report: false);
+        ScheduleNightWarmth();
+        SaveSoon();
+        NightWarmthChanged?.Invoke();
+    }
+
+    /// <summary>One timer, set for the next change (every minute only while fading). None while the feature is off.</summary>
+    private void ScheduleNightWarmth()
+    {
+        _nightTimer?.Stop();
+        if (!Settings.NightWarmth.Enabled) return;
+        if (_nightTimer is null)
+        {
+            _nightTimer = Ui.CreateTimer();
+            _nightTimer.IsRepeating = false;
+            _nightTimer.Tick += (_, _) =>
+            {
+                if (Settings.ColorEnabled) ApplyColorInternal(report: false);
+                NightWarmthChanged?.Invoke();
+                ScheduleNightWarmth();
+            };
+        }
+        var now = DateTime.Now;
+        var wait = Noxel.Core.Color.NightWarmth.NextCheck(Settings.NightWarmth, now, TimeZoneInfo.Local.GetUtcOffset(now));
+        _nightTimer.Interval = wait < TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait;
+        _nightTimer.Start();
+    }
+
+    /// <summary>A Sensitive feature may run now (not blocked, acknowledged).</summary>
+    public bool SensitiveAllowed(string featureId) => Safety.WhyBlocked(featureId) is null && !Safety.NeedsAcknowledgment(featureId);
+
+    /// <summary>Everything in the look off, including a Windows LUT profile.</summary>
+    private void LookOff()
+    {
+        Color.EngineLut = null;
+        try { LutService.RemoveMhc2(); } catch (Exception ex) { Log.Error("LUT profile restore", ex); }
+        _mhc2Key = null;
+        _hdrKey = null;
+        _hdrTimer?.Stop();
+        ++_hdrSeq;
+        try { HdrColorService.RemoveAll(); } catch (Exception ex) { Log.Error("HDR profile restore", ex); }
+        if (HdrResults.Count > 0) { HdrResults = Array.Empty<HdrColorService.DisplayResult>(); HdrColorChanged?.Invoke(); }
+        Color.Disable();
+        SetLutState(Settings.WorkingLut, null, false, null);
+    }
+
+    /// <summary>
+    /// Decides how the working LUT is applied: refused (Gaming Safety Mode, no acknowledgment, can't be reproduced),
+    /// Windows MHC2 profile (only after the pipeline check confirmed it works here), or NOXEL's own engines.
+    /// </summary>
+    private void PrepareLut()
+    {
+        var sel = Settings.WorkingLut;
+        string? reason = null;
+        if (sel is null || !sel.Enabled || !Settings.ColorEnabled) reason = "";
+        else if (Safety.WhyBlocked(Noxel.Core.Safety.SafetyRegistry.LutApproximation) is { } blocked) reason = blocked;
+        else if (Safety.NeedsAcknowledgment(Noxel.Core.Safety.SafetyRegistry.LutApproximation)) reason = "LUT Approximation is waiting for your acknowledgment.";
+        // "Show in recordings": matrix only, through NOXEL's engines (the gamma ramp, like a Windows profile, isn't captured).
+        bool recordings = sel?.ForRecordings == true;
+        bool windows = !recordings && Settings.WindowsLutPipelineWorks == true;
+        var fit = reason is null ? LutService.Fit(sel!, windows ? Noxel.Core.Color.Lut.LutBackend.WindowsMhc2 : Noxel.Core.Color.Lut.LutBackend.NoxelEngines,
+                                                  curvesAvailable: !recordings && (windows || Color.Capabilities.RampAvailable)) : null;
+        if (reason is null && fit is null) reason = "The LUT file is missing from NOXEL's data folder. Import it again.";
+        if (reason is null && fit!.Accuracy.Grade == Noxel.Core.Color.Lut.LutGrade.Rejected) reason = fit.Accuracy.Describe();
+        if (reason is not null)
+        {
+            Color.EngineLut = null;
+            if (LutService.Mhc2Active) { try { LutService.RemoveMhc2(); } catch (Exception ex) { Log.Error("LUT profile restore", ex); } }
+            _mhc2Key = null;
+            SetLutState(sel, fit, false, reason.Length == 0 ? null : reason);
+            return;
+        }
+        string? note = null;
+        if (windows)
+        {
+            Color.EngineLut = null;
+            var key = $"{sel!.Id}:{(int)Math.Round(sel.Intensity * 100)}";
+            if (key != _mhc2Key || !LutService.Mhc2Active)
+            {
+                var problems = LutService.ApplyMhc2(fit!, sel.Name, Monitors);
+                _mhc2Key = key;
+                if (problems.Count > 0) note = string.Join(" ", problems);
+            }
+        }
+        else
+        {
+            if (LutService.Mhc2Active) { try { LutService.RemoveMhc2(); } catch (Exception ex) { Log.Error("LUT profile restore", ex); } _mhc2Key = null; }
+            Color.EngineLut = fit;
+            if (!recordings && !Color.Capabilities.RampAvailable) note = "Windows blocks gamma ramps here, so only the matrix part of the LUT is used (the accuracy shown accounts for that).";
+        }
+        SetLutState(sel, fit, true, note);
+    }
+
+    private void SetLutState(Noxel.Core.Color.Lut.LutSelection? sel, Noxel.Core.Color.Lut.LutApproximation? fit, bool active, string? message)
+    {
+        Lut = new LutState(sel, fit, active, message);
+        LutChanged?.Invoke();
+    }
+
+    /// <summary>Sets (or clears) the LUT in the working look and re-applies. The caller handles the first-use warning.</summary>
+    public void SetWorkingLut(Noxel.Core.Color.Lut.LutSelection? sel)
+    {
+        Settings.WorkingLut = sel?.Sanitized();
+        ActivePresetModified = Settings.ActivePresetId is not null;
+        if (Settings.ColorEnabled) ApplyColorInternal(report: true); else PrepareLut();
+        ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.ColorOn, Summary = sel is null ? "LUT Approximation removed from the look."
+            : !sel.Enabled ? $"LUT Approximation off ({sel.Name} kept in the look)."
+            : $"LUT Approximation: {sel.Name} at {sel.Intensity:P0}{(sel.ForRecordings ? ", shown in recordings" : "")}." });
+        SaveSoon();
+        ColorChanged?.Invoke();
+    }
+
+    /// <summary>The Windows pipeline check result (from the "did the screen change?" test).</summary>
+    public void SetWindowsLutPipeline(bool? works)
+    {
+        Settings.WindowsLutPipelineWorks = works;
+        _mhc2Key = null;
+        if (Settings.ColorEnabled) ApplyColorInternal(report: false); else PrepareLut();
+        SaveSoon();
     }
 
     // ======================= Presets =======================
@@ -334,6 +669,7 @@ public sealed class NoxelController
 
         // 2) Snapshot for rollback, then apply color.
         var prevColor = Settings.WorkingColor;
+        var prevLut = Settings.WorkingLut;
         var prevEnabled = Settings.ColorEnabled;
         var prevActive = Settings.ActivePresetId;
         var prevModified = ActivePresetModified;
@@ -341,9 +677,11 @@ public sealed class NoxelController
         if (p.Color is { } c)
         {
             Settings.WorkingColor = c;
-            Settings.ColorEnabled = p.ColorEnabled;
-            if (p.ColorEnabled) colorResult = Color.Apply(c);
-            else Color.Disable();
+            Settings.WorkingLut = p.Lut;
+            // Gaming Safety Mode: the preset's colors are loaded but stay off.
+            Settings.ColorEnabled = p.ColorEnabled && ColorBlockedReason is null;
+            if (Settings.ColorEnabled) colorResult = ApplyLook(c);
+            else LookOff();
         }
         Settings.ActivePresetId = p.Id;
         ActivePresetModified = false;
@@ -358,10 +696,11 @@ public sealed class NoxelController
             if (!outcome.Kept)
             {
                 Settings.WorkingColor = prevColor;
+                Settings.WorkingLut = prevLut;
                 Settings.ColorEnabled = prevEnabled;
                 Settings.ActivePresetId = prevActive;
                 ActivePresetModified = prevModified;
-                if (prevEnabled) Color.Apply(prevColor); else Color.Disable();
+                if (prevEnabled) ApplyLook(prevColor); else LookOff();
                 ColorChanged?.Invoke();
                 SaveSoon();
                 UpdateTray();
@@ -620,6 +959,8 @@ public sealed class NoxelController
         if (_shutDown) return;
         _shutDown = true;
         try { Changes?.RevertPendingOnExit(); } catch (Exception ex) { Log.Error("Revert on exit", ex); }
+        try { LutService.RemoveMhc2(); } catch (Exception ex) { Log.Error("LUT profile restore on exit", ex); }
+        try { HdrColorService.RemoveAll(); } catch (Exception ex) { Log.Error("HDR profile restore on exit", ex); }
         try { Color?.Shutdown(); } catch (Exception ex) { Log.Error("Color restore on exit", ex); }
         _saveTimer?.Stop();
         SaveNow();
@@ -631,6 +972,8 @@ public sealed class NoxelController
     public void EmergencyRestore()
     {
         try { Changes?.EmergencyRevert(); } catch { }
+        try { LutService.RemoveMhc2(); } catch { }
+        try { HdrColorService.RemoveAll(); } catch { }
         try { Color?.Shutdown(); } catch { }
     }
 
@@ -654,7 +997,9 @@ public sealed class NoxelController
             try { MonitorControlService.RecoverPendingLayout(); } catch (Exception ex) { Log.Error("Emergency: layout", ex); }
             try { HdrService.RecoverPending(); } catch (Exception ex) { Log.Error("Emergency: HDR", ex); }
             // Colors: vibrance and ramps restore on this thread; the matrix needs the host thread, so cap the wait.
-            try { if (Color is { } c) Task.Run(c.Disable).Wait(TimeSpan.FromSeconds(4)); } catch (Exception ex) { Log.Error("Emergency: colors", ex); }
+            try { LutService.RemoveMhc2(); } catch (Exception ex) { Log.Error("Emergency: LUT profile", ex); }
+            try { HdrColorService.RemoveAll(); } catch (Exception ex) { Log.Error("Emergency: HDR profile", ex); }
+            try { if (Color is { } c) { c.EngineLut = null; Task.Run(c.Disable).Wait(TimeSpan.FromSeconds(4)); } } catch (Exception ex) { Log.Error("Emergency: colors", ex); }
             var summary = "Colors back to original" + (reverted ? ", the unconfirmed display change reverted" : "") + (modes > 0 ? $", {modes} display{(modes == 1 ? "" : "s")} back to the saved mode" : "") + ".";
             ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.EmergencyReset, Summary = $"Emergency reset ({source}): {summary}" });
             Ui.TryEnqueue(() =>

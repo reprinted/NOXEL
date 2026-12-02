@@ -19,16 +19,30 @@ public static class ColorMath
     }
 
     /// <summary>Builds a 3x256 GDI gamma ramp for the gamma control only (16-bit values, R/G/B blocks).</summary>
-    public static ushort[] BuildGammaRamp(double gamma)
+    public static ushort[] BuildGammaRamp(double gamma) => BuildRamp(ColorSettings.Default with { Gamma = gamma });
+
+    /// <summary>The gamma ramp for a look: tone curve (Dark Boost, Highlights), then gamma.</summary>
+    public static ushort[] BuildRamp(ColorSettings s)
     {
-        gamma = ColorSettings.GammaRange.Clamp(gamma);
+        s = s.Clamped();
         var ramp = new ushort[768];
-        for (int i = 0; i < 256; i++)
-        {
-            ushort v = ToWord(Math.Pow(i / 255.0, 1.0 / gamma));
-            ramp[i] = ramp[256 + i] = ramp[512 + i] = v;
-        }
+        for (int ch = 0; ch < 3; ch++)
+            for (int i = 0; i < 256; i++)
+                ramp[ch * 256 + i] = ToWord(Math.Pow(Tone(s.Curves.Apply(ch, i / 255.0), s.DarkBoost, s.Highlights), 1.0 / s.Gamma));
         return ramp;
+    }
+
+    /// <summary>
+    /// Tone curve, 0 and 1 fixed and always rising. Dark Boost lifts a smooth bump centred in the shadows (peak at 1/3,
+    /// up to +0.25); Highlights moves a bump centred at 2/3 (up to ±0.12). Kept monotonic so no tones swap places.
+    /// </summary>
+    public static double Tone(double x, double darkBoost, double highlights)
+    {
+        x = Math.Clamp(x, 0, 1);
+        double shadows = x * (1 - x) * (1 - x) * 27 / 4;   // peaks at 1 when x = 1/3
+        double lights = x * x * (1 - x) * 27 / 4;          // peaks at 1 when x = 2/3
+        double y = x + darkBoost / 100.0 * 0.25 * shadows + highlights / 50.0 * 0.12 * lights;
+        return Math.Clamp(y, 0, 1);
     }
 
     public static ushort[] IdentityRamp()
@@ -63,7 +77,7 @@ public static class ColorMath
     /// </summary>
     public static float[] BuildSaturationMatrix(double saturationPercent)
     {
-        float s = (float)(Math.Clamp(saturationPercent, 0, 200) / 100.0);
+        float s = (float)(ColorSettings.SaturationRange.Clamp(saturationPercent) / 100.0);
         float[] lum = { LumR, LumG, LumB };
         var m = new float[25];
         for (int i = 0; i < 3; i++)

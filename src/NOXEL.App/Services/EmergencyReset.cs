@@ -36,6 +36,8 @@ public static class EmergencyReset
         RestoreSavedModes(display);
         try { MonitorControlService.RecoverPendingLayout(); } catch (Exception ex) { Log.Error("Emergency: layout", ex); }
         try { HdrService.RecoverPending(); } catch (Exception ex) { Log.Error("Emergency: HDR", ex); }
+        try { LutService.RecoverFromJournal(); } catch (Exception ex) { Log.Error("Emergency: LUT profile", ex); }
+        try { HdrColorService.RecoverFromJournal(); } catch (Exception ex) { Log.Error("Emergency: HDR profile", ex); }
         try { ColorService.RecoverJournalStandalone(); } catch (Exception ex) { Log.Error("Emergency: colors", ex); }
         ConfigHistory.Shared.Add(new HistoryEntry { Kind = HistoryKind.EmergencyReset, Summary = "Emergency reset (NOXEL wasn't running): saved display modes and original colors restored." });
     }

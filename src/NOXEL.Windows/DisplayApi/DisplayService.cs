@@ -61,6 +61,7 @@ public sealed class DisplayService
                 FriendlyName = FriendlyName(target, path.targetInfo.outputTechnology, result.Count + 1),
                 TargetId = path.targetInfo.id,
                 TargetAdapter = Pack(path.targetInfo.adapterId),
+                SourceId = path.sourceInfo.id,
                 AdapterName = adapter.Name ?? "",
                 Connection = DisplayConfigApi.OutputTechnologyName(path.targetInfo.outputTechnology),
                 IsPrimary = (adapter.Flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0 || (haveCurrent && current.dmPositionX == 0 && current.dmPositionY == 0),

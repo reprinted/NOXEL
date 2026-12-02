@@ -74,11 +74,11 @@ public sealed class GammaRampEngine
         return (false, "Windows or your graphics driver blocks gamma ramps on this PC (common on Windows 11 with HDR-capable displays or auto color management, and over Remote Desktop). A color matrix can't change gamma, so this control is off.");
     }
 
-    public List<string> Apply(double gamma, IReadOnlyList<string> devices)
+    public List<string> Apply(ColorSettings look, IReadOnlyList<string> devices, Noxel.Core.Color.Lut.LutApproximation? lut = null)
     {
         var problems = new List<string>();
         CaptureOriginals(devices);
-        var full = ColorMath.BuildGammaRamp(gamma);
+        var full = lut is null ? ColorMath.BuildRamp(look) : Noxel.Core.Color.Lut.LutEngineComposer.ComposeRamp(look, lut);
         double minStrength = 1;
         foreach (var d in devices)
         {

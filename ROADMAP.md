@@ -15,11 +15,93 @@ Last updated: 2026-12-02 · Current phase: **Phase 2 (display management) comple
 - No DLL injection, game memory access, anti-cheat bypasses, unreliable workarounds or unsupported hardware modification.
   Never touch monitor firmware, voltage or hardware safety limits.
 - Optional modules (gaming, community, remote, Discord, automation extras) are **off by default**.
+- **Safety and compatibility policy** (below) is permanent: zero injection, documented/official APIs first, Gaming Safety Mode on by default, warnings for sensitive features.
 - Idle resource use stays at the v1.0.3 baseline; measure before and after each phase.
 - NVIDIA first (the only GPU available for testing), with an architecture that scales to AMD and Intel.
 - Per-monitor colour stays a priority. Recording/screen-share compatibility must be labelled honestly per control.
 - Every SDK's licence is checked individually before it is used (see [SDK licences](#sdk-licences)).
 - Backend, hosting and running costs are presented before any Phase 6 work.
+
+## Safety and compatibility policy (permanent; owner requirements 2026-12-02)
+
+These are permanent development policies. They apply to every phase, every feature and every dependency.
+
+**Never built, no exceptions** (a warning is never a substitute for a safe design):
+1. No injection into games, `dwm.exe` or any other external process.
+2. No hooking of external rendering pipelines (Present/swap-chain hooks, DWM hooks, overlays drawn inside a game).
+3. No reading or writing another process's memory; no anti-cheat interference or evasion; no hardware-limit bypass.
+4. No feature known to violate a game's published rules.
+
+Enforced in code: `SafetyRegistry.Validate` rejects any feature declaring a `ForbiddenMechanism` (unit-tested), and the
+source audit below is repeated whenever a dependency or native API is added.
+
+**Preferred implementation order:** documented Windows APIs, then official GPU vendor APIs (licence-checked), otherwise
+not at all. Undocumented driver calls are avoided; the one already used (NVIDIA vibrance setting ids) is recoverable
+and noted.
+
+**Risk classification** (`Noxel.Core.Safety`): every feature that changes what games show is declared with its real
+mechanism, a level and a revision.
+- **None:** standard display settings and native GPU color adjustments in their usual ranges (resolution, refresh, HDR,
+  layout, DDC/CI, custom resolutions, color effects: vibrance, saturation up to 200 %, brightness, contrast, gamma,
+  temperature). Not restricted.
+- **Sensitive:** features whose anti-cheat or competitive-rules compatibility is uncertain: extended saturation
+  (above 200 %), Dark Boost / shadow lift, highlights and curves used as a visibility aid, LUTs, sharpening, crosshair
+  overlay, FPS overlay, magnifier, and anything else whose implementation warrants it. Sensitive features are **off by
+  default**, show the compatibility warning before first use, need explicit acknowledgment (optionally remembered per
+  feature), show a warning icon with an explanation tooltip, and are kept off by Gaming Safety Mode.
+
+**Gaming Safety Mode is on by default** and keeps every Sensitive feature off until the user turns it off.
+**Acknowledgments** are stored per feature with the feature's revision; raise the revision whenever the implementation or
+the risk classification changes, so users are asked again. Settings can reset all acknowledgments.
+**Known restrictions:** a feature is kept off while a game whose published rules forbid it is in the foreground; entries
+come only from verified sources, never guesses; the foreground check runs only once such a list exists.
+**Wording:** nothing is ever described as guaranteed or anti-cheat safe (`Validate` rejects such wording). Warnings state
+the actual implementation and verified information, not assumptions. Personal experience with a tool (for example
+dwm_lut used without bans) is not treated as verification.
+**Design and cost:** warnings use NOXEL's standard dialog and tokens; the safety system adds no background work.
+
+### Audit (2026-12-02)
+
+| Area | Mechanism | Injection / hooks / external memory | Level |
+|---|---|---|---|
+| Color effects (built) | Windows Magnification API full-screen color effect (applied by Windows), GDI gamma ramps (`SetDeviceGammaRamp`), NVIDIA digital vibrance (NVAPI, undocumented setting ids, recoverable) | None: every call is made from NOXEL's own process to documented Windows APIs or the NVIDIA driver API | None |
+| Display, HDR, layout, custom resolutions (built) | `ChangeDisplaySettingsEx`, `SetDisplayConfig`, `DisplayConfigSetDeviceInfo`, public NVAPI custom display | None | None |
+| Monitor Control, DDC/CI, EDID (built) | SetupAPI, dxva2 Monitor Configuration API (VCP 0x10/0x12 only), registry read | None | None |
+| Hotkeys, tray, single instance, watchdog | `RegisterHotKey`, own windows, named events, own child process | None (no `SetWindowsHookEx`) | None |
+| Source scan | `CreateRemoteThread`, `WriteProcessMemory`, `ReadProcessMemory`, `VirtualAllocEx`, `SetWindowsHookEx`, `SetWinEventHook`, `OpenProcess`, `QueueUserAPC`, `LoadLibrary`, Detours / MinHook / EasyHook | **No matches** in `src/` | n/a |
+| Dependencies | Windows App SDK 2.6.5 (Microsoft), .NET 10; tests: xunit, Microsoft.NET.Test.Sdk. Native: user32, gdi32, setupapi, cfgmgr32, dxva2, shell32, wtsapi32, dwmapi (own window only), kernel32 (own module/thread), wintrust, Magnification, nvapi64 | None | n/a |
+| Planned: game/app profiles (#23) | `SetWinEventHook` **with `WINEVENT_OUTOFCONTEXT` only** (no DLL in other processes) and the process name via `QueryFullProcessImageName` with `PROCESS_QUERY_LIMITED_INFORMATION` only | None if built this way; in-context hooks and memory-read access rights are forbidden | None |
+| Planned: FPS overlay (#31) | ETW frame events (the PresentMon method), own overlay window | None. Present-hook FPS counters (RTSS-style) are forbidden | Sensitive |
+| Planned: crosshair (#30), magnifier (#32) | Own click-through topmost window; Windows Magnification API | None. Not shown in exclusive fullscreen (that would need hooking) | Sensitive |
+| Planned: extended saturation, Dark Boost, highlights, curves (#1, #3 to #5) | Magnification color matrix / GDI gamma ramp (same engines as today) | None | Sensitive (visibility aids) |
+| Planned: sharpening (#2) | The monitor's own sharpness over DDC/CI where supported | None | Sensitive |
+| Planned: LUTs (#6, #7) | See the 3D LUT research below | Only non-injection options considered | Sensitive |
+| Excluded | dwm_lut (injects into `dwm.exe`), ReShade-style game injection, RTSS-style Present hooks, novideo_srgb (undocumented API, breaks under HDR) | Would violate the policy | Not built |
+
+### 3D LUT research (non-injection alternatives to dwm_lut)
+
+dwm_lut works by injecting into `dwm.exe` and applying a 3D LUT inside the compositor. NOXEL won't do that. Findings:
+
+| Option | What it can do | Limits | Verdict |
+|---|---|---|---|
+| **Windows Advanced Color / Auto Color Management with an MHC2 ICC profile** (documented, Windows 11) | 3x4 matrix plus per-channel 1D curves, applied by Windows and the GPU's display pipeline to the whole desktop, SDR and HDR, including games | Matrix + 1D, **not a true 3D LUT**; needs a Windows 11 build and GPU driver that support ACM/MHC2; profile installed per display | **Best documented path.** Represents any "matrix + curves" LUT exactly and approximates others |
+| **NOXEL's existing engines** (Magnification matrix + GDI gamma ramp) | 5x5 matrix plus a 256-step 1D curve per channel | SDR only; ramps are blocked on some setups (disabled monitor devices); not a 3D LUT | Approximation fallback when ACM isn't available |
+| **AMD ADLX / Intel IGCL** (official vendor APIs) | **True per-display 3D LUT** in the display hardware | Licences conflict with GPL-3.0 (see SDK licences); AMD/Intel GPUs only | Parked behind the licence decision |
+| **NVIDIA public NVAPI** | Nothing for desktop LUTs | Checked nvapi.h: only color format / bit depth, HDR metadata and tone-mapping mode for GeForce; CSC and gamma exist only for SDI video I/O cards | Not possible on NVIDIA through documented APIs |
+| **Screen-capture filter** (Windows Graphics Capture, apply the LUT, draw in NOXEL's own click-through window) | True 3D LUT on any GPU without injection | At least one frame of extra latency and GPU load, not in exclusive fullscreen, protected content turns black, an overlay over games (Sensitive) | Non-injection but poor for gaming; not recommended |
+
+**Measured on real LUTs (2026-12-02, read-only, not bundled):** the owner's 59 creative .cube LUTs were graded
+with both models (CIEDE2000 over each LUT's full grid; Excellent: mean ≤ 1 and 95th percentile ≤ 2; Good: ≤ 2 / ≤ 4;
+Approximate: ≤ 3.5 / ≤ 7; otherwise rejected). Best of the two models: **1 Excellent, 3 Good, 14 Approximate,
+41 Rejected.** Hue-selective grades (teal and orange, single-colour boosts, hue shifts) can't be represented by a
+matrix and per-channel curves, so most creative LUTs will be refused; tone, white-balance, contrast and simple film
+looks work. Fitting both models takes about 130 ms per LUT.
+
+**Conclusion:** a **true 3D LUT on NVIDIA can't be done without injection** through documented APIs, so true 3D LUTs
+stay **parked**. What can be built safely: `.cube` import approximated as **matrix + 1D curves**, applied through Windows
+ACM/MHC2 where supported, otherwise through NOXEL's existing engines, with the approximation error shown; true 3D LUTs on
+AMD/Intel only if the SDK licence question is resolved. **Awaiting the owner's decision before any LUT or new
+color-processing method is implemented.**
 
 ## Status legend
 
@@ -65,21 +147,94 @@ watchdog during a real mode change. Performance compared with the baseline.
 ## Phase 1: Advanced Color Studio
 
 Depends on: Phase 0; one colour pipeline per display with a single owner (architecture item 1).
-Recording note: only Windows colour-matrix effects show in recordings/screen shares; curves, Dark Boost, highlights,
-LUTs and driver colour are applied at the GPU output and **don't**. Each control will be labelled.
+Recording note (owner checks 2026-12-02, OBS and a screen share): the colour-matrix controls (saturation, brightness,
+contrast, temperature) **show** in recordings and screen shares. Digital vibrance, gamma, Dark Boost, Highlights, RGB curves,
+a LUT through a Windows profile and the HDR look are applied at the GPU output and **don't**. LUT Approximation has a
+**Show in recordings** switch: matrix-only fit through NOXEL's engines (captured), less accurate (on the owner's 59 LUTs:
+8 usable matrix-only vs 12 with matrix + curves). Color Studio › "How each control works" says all this.
 
 | # | Feature | Status | Approach / limits | Depends on | Testing |
 |---|---|---|---|---|---|
-| 1 | Saturation up to 300% | 🟡 0–200% | Widen the matrix range; warn about clipping above ~200%. | — | Matrix unit tests; visual check; recording check |
-| 2 | Sharpening | ⛔ desktop-wide filter | A desktop capture-and-redraw filter adds lag and fails in fullscreen. **Alternatives:** monitor sharpness via DDC/CI (15) and vendor driver sharpening where documented. | 15 | Per-monitor DDC capability test |
-| 3 | Dark Boost / shadows | ❌ | Per-display curve (GDI ramp or vendor 1D LUT). | Curve engine | Ramp unit tests; restore-on-exit test |
-| 4 | Highlights | ❌ | Same curve engine. | 3 | As 3 |
-| 5 | Interactive RGB curves | ❌ | Curve engine plus editor. | 3 | Editor UI tests; ramp output tests |
-| 6 | 3D LUT (.cube) | ⚠️ | No Windows desktop 3D-LUT API; **no public NVIDIA 3D-LUT API** (see [3D LUT research](#nvidia-3d-lut-research)). NVIDIA: approximate a LUT with matrix + per-channel 1D curves, labelled as an approximation, or Windows 11 ICC/MHC2. AMD/Intel true 3D LUT is **blocked by SDK licences** until resolved. Strict `.cube` validation (size ≤ 65, finite values, file size). No bundled LUTs. | 3, licences | Parser fuzz tests; approximation error report; restore tests |
-| 7 | LUT intensity 0–100% | ❌ | Blend with identity before applying. | 6 | Blend unit tests |
+| 1 | Saturation up to 300% | 🟢 owner-tested 2026-12-02 | Range 0–300 %. **Above 200 % = Sensitive "Extended saturation"**: warning icon, first-use acknowledgment, off in Gaming Safety Mode (the applied look is capped at 200 %, the saved look keeps the value). Same color matrix as before. | — | Tests (clamp, restrict, look codes); verified in test copy that Gaming Safety Mode caps it with a notice |
+| 2 | Sharpening | 🟡 built, untestable on owner hardware | **Sensitive.** Monitor Control › Monitor hardware › Sharpness: the monitor's own sharpness (DDC/CI VCP 0x87, now the third and last allowed code), warning icon, acknowledgment before the first change, disabled by Gaming Safety Mode (the monitor keeps its stored value). Shown only when the monitor answers: **neither of the owner's monitors reports sharpness over DDC/CI** (checked read-only). A desktop-wide software sharpening filter stays excluded (capture and redraw). NVIDIA driver sharpening researched 2026-12-02: the public NVAPI driver-settings API (MIT) exposes only an on/off "NVIDIA Quality upscaling" (Image Scaling, NIS) setting, not the 0-100 % sharpness level (undocumented, so excluded). NIS works in exclusive-fullscreen games, adds scaled resolutions to the mode list, changes a global driver profile that persists after NOXEL exits, and recordings capture the pre-upscale image. Owner chose to add it; built and tested 2026-12-02, then **removed**: the driver accepted and stored the public setting (read back as on), but NVIDIA Control Panel's Image Scaling stayed off and no NIS resolutions appeared, so the public "Quality upscaling" setting is not the Control Panel switch. The real one uses undocumented setting IDs, excluded by policy, so NOXEL has no NVIDIA sharpening control. Driver confirmed back at its default. | 15 | Needs a monitor with DDC/CI sharpness |
+| 3 | Dark Boost / shadows | 🟢 owner-tested 2026-12-02 | **Sensitive.** 0–100; smooth shadow lift (peak at 1/3, up to +0.25) in the gamma ramp before gamma, endpoints fixed and always rising. Composes with gamma and LUT curves. Needs gamma ramps (unavailable while a monitor device is disabled). | Ramp engine | Monotonic/endpoint tests; owner test |
+| 4 | Highlights | 🟢 owner-tested 2026-12-02 | **Sensitive.** −50…50; highlight curve (peak at 2/3, ±0.12) in the gamma ramp. Look codes gain `d=`/`h=` only when used (older NOXEL ignores them). | 3 | Tests; owner test |
+| 5 | Interactive RGB curves | 🟢 owner-tested 2026-12-02 | Master + R/G/B curves (2–16 points, monotone cubic, no overshoot) in the gamma ramp: master → channel → Dark Boost/Highlights → gamma; composes with LUT Approximation. Sensitive (`rgb-curves`), identity under Gaming Safety Mode. Look-code keys `km`/`kr`/`kg`/`kb` (only when bent), saved in presets. Editor: click adds, drag moves, double-click removes; Tab/Shift+Tab select, arrows move (Shift ×8), Insert adds, Delete removes. | 3 | 8 curve tests (monotone, sanitise, encode, ramp, look code, restrict, JSON); test-copy render check; owner test: master and per-channel edits, remove/reset, presets, look code |
+| 6 | 3D LUT (.cube) | 🟢 LUT Approximation (Beta) owner-tested 2026-12-02 (Windows MHC2 path); true 3D LUT parked | **Sensitive** (off by default, first-use warning, Gaming Safety Mode). Color Studio › LUT Approximation: .cube import (strict validation, wide-gamut values clipped), CIEDE2000 accuracy shown before applying (Excellent / Good / Approximate with confirmation / Rejected and never applied), three-panel preview from a built-in test image (Original / Real LUT / approximation; no screen capture), intensity 0–100 %, saved in presets. Backends: Windows MHC2 profile per display (per-user scope, no admin; journaled, restored on remove, exit, emergency reset and next start) once the one-time pipeline check confirms it works on this PC; otherwise NOXEL's matrix + gamma ramp (all displays). SDR only. True 3D LUT stays parked (see 3D LUT research). | 3, licences | 23 LUT tests; real-LUT grading; owner pipeline check and apply test |
+| 7 | LUT intensity 0–100% | 🟡 built with #6 | The LUT is blended with no change at the chosen intensity and re-fitted (cached in 1 % steps, ~65 ms per fit). | 6 | Unit test; owner test |
 | 8 | Colour temperature | ✅ | Exists (matrix). Per-monitor version is parked (`per-monitor-color.patch`). | — | — |
-| 9 | Automatic blue-light filter | ❌ | Temperature on a schedule or sunset from a typed location; warn if Night Light is on. | 26 | Schedule tests incl. resume/clock change |
-| 10 | HDR-compatible adjustments | 🟡 HDR detected, SDR-only controls disabled | Research spike (Windows ACM, vendor HDR). No HDR claims until verified on a real HDR display. | — | Owner HDR test |
+| 9 | Automatic blue-light filter | 🟢 owner-tested 2026-12-02 | Color Studio › Night warmth: extra color temperature on fixed times or sunset→sunrise (NOAA formula from a typed latitude/longitude, computed locally), fade 0–120 min, one timer that wakes only at the next change (every minute while fading) and after resume. Standard color (not Sensitive). Applied while color effects are on. Windows Night light isn't read (undocumented storage); the card says both add warmth. | — | 10 schedule/sun tests (London solstice ±5 min, midnight sun); owner test |
+| 10 | HDR-compatible adjustments | 🟢 owner-tested 2026-12-02 (Beta) | Color Studio › HDR bar › **Look in HDR (Beta)**, off by default. Per HDR display, a per-user MHC2 profile on Windows' HDR (EXTENDED) list: matrix = saturation × temperature (× LUT matrix) in linear light; 1D LUT on the PQ signal = the SDR tone chain (contrast/brightness → curves → Dark Boost/Highlights → gamma → LUT curves) up to the SDR white level, the gain fading out (log space) by the display's peak; always rising, untouched above peak. Luminance + primaries copied from DXGI `GetDesc1` and the SDR white level (refused if implausible); an existing HDR calibration profile is read, kept underneath (matrix and LUT composed after the look) and restored. Coalesced (≤ 4/s), journaled (`recovery-hdr-color.json`), restored on look off, exit, emergency reset and crash. "Use my settings" switch shared with the SDR LUT path (`PerUserColorSwitch`, `recovery-peruser.json`). Sensitive parts still follow Gaming Safety Mode. | 6 | 12 HDR tests (PQ, identity, monotone, SDR chain, matrix, profile read/compose); owner-tested with HDR on (controls unlock with Look in HDR, look applies) |
+
+### HDR research (#10, 2026-12-02)
+
+**Why the current controls stop in HDR.** Microsoft documents that the legacy gamma ramp "has undefined behavior" with HDR (ST.2084) signaling, and the Magnification color matrix is ignored for HDR output. NOXEL therefore disables those controls while HDR is on.
+
+**Documented path: the Windows MHC2 pipeline in HDR.** This is the same mechanism as LUT Approximation, and it explicitly supports both SDR and HDR (BT.2100) signaling. It needs Windows 10 2004+, WDDM 2.6+ and an NVIDIA Pascal+, AMD RX 400+ or Intel Ice Lake+ GPU. The `ColorProfile*` APIs need build 20348+. This PC (22631, RTX 4060 Ti) qualifies.
+- **Stages:** framebuffer (sRGB / scRGB / HDR10) is decoded by the driver, then goes to XYZ, then **our matrix (linear XYZ → XYZ)**, then target RGB, then the wire encoding (**PQ in HDR**), then **our 1D LUT (input is the PQ signal)**, then out to the monitor. There are up to 4096 entries; hardware precision varies.
+- **HDR association:** `ColorProfileAddDisplayAssociation(..., associateAsAdvancedColor: true)` adds to the HDR (EXTENDED subtype) association list. The getters return only the active mode's subtype. The SDR association NOXEL uses now is not used in HDR, and an HDR one is not used in SDR.
+- **Luminance metadata:** an MHC2 profile's ST.2086 min/peak nits and `lumi` override EDID and driver values, which changes Windows' HDR tone mapping. NOXEL must **copy the values Windows already uses** (DXGI `IDXGIOutput6::GetDesc1` read with HDR on, or the user's existing HDR Calibration profile), never invent them.
+- **What could work in HDR:**
+  - Saturation, temperature and the LUT matrix go through the matrix, in linear light.
+  - Contrast, brightness, gamma, Dark Boost, Highlights, curves and the LUT curves go through the 1D LUT. The LUT decodes PQ to nits, applies the SDR-style curve to the range up to the SDR white level, and leaves HDR highlights alone or rolls them off smoothly.
+- **Other evidence:** an open-source tool ships MHC2 profiles that change the 1D LUT in HDR (sRGB to gamma 2.2 for SDR content), which indicates NVIDIA drivers honour the LUT in HDR. NOXEL still has to confirm this on the owner's monitor.
+- **Existing HDR calibration:** if the user has a Windows HDR Calibration profile, NOXEL must read it, compose its matrix, LUT and luminance with the look, and restore it exactly. The same journal and crash-restore rules apply as for the SDR LUT path.
+- **Capture and safety:** like the SDR MHC2 path, the change happens after composition (OBS recorded the uncorrected image with an SDR LUT, owner check 2026-12-02; the HDR path uses the same stage). There is no injection or hooking; documented API only.
+
+**Vendor APIs (official, not testable on the owner's NVIDIA PC):**
+- **AMD ADLX:** `IADLXDisplay3DLUT::SetHDRUser3DLUT` is a documented true 3D LUT for HDR on AMD. It is a candidate for a future AMD backend for #6 and #10. `IADLXDisplayCustomColor` (brightness, contrast, saturation, hue, temperature) documents no HDR behaviour.
+- **NVIDIA:** no public HDR color API. Digital vibrance (`NvAPI_SetDVCLevel`) may apply in HDR, which needs an owner test before any claim.
+- **Intel IGCL:** pixel transformation (1D/3D LUT) is unverified for HDR. Parked.
+
+**Excluded under the safety policy:** setting the SDR content brightness (the documented API only reads it, so setting it is undocumented), dwm or compositor hooks, and shader injection.
+
+**This PC (read-only probe, HDR off):** both monitors report HDR supported (Windows reports 250 nits peak; SDR white is 80 nits). No SDR or HDR profiles are associated, and the color settings use system scope.
+
+### Phase 1 results (2026-12-02)
+
+Branch `phase1-color` (from `post-phase2`). This branch also carries the uncommitted safety-and-compatibility system (policy, `SafetyRegistry`/`SafetyGate`, warning dialog, Gaming Safety Mode).
+
+**Status:**
+- **Owner-tested:**
+  - #1 saturation to 300 %. A clamp bug at 200 % in `BuildSaturationMatrix` was found and fixed during #10.
+  - #3 Dark Boost and #4 Highlights.
+  - #5 RGB curves.
+  - #6 LUT Approximation (Beta, Windows MHC2, on/off switch).
+  - #9 Night warmth.
+  - #10 Look in HDR (Beta).
+- **Built, not separately confirmed:** #7 LUT intensity.
+- **Built, untestable here:** #2 monitor sharpness (DDC/CI). The NVIDIA Image Scaling attempt was removed.
+- **Parked:** true 3D LUT processing, and per-monitor colour (patch saved).
+
+**Recording:** OBS did not capture a LUT applied through a Windows profile. A screen share showed the colour-matrix controls but not vibrance or the gamma-ramp controls (owner checks). Added a **Show in recordings** switch for LUTs (matrix only, through NOXEL's engines), awaiting owner test.
+
+**Tests:** 215 unit tests pass (Debug and Release). The Release build succeeds.
+
+**Performance** (Release builds, same isolated profile, colour effects off; raw data in `artifacts/preview/phase1-perf*.csv` and `phase1-startup*.csv`):
+
+| | Phase 2 | Phase 1 |
+|---|---|---|
+| Idle CPU (window / tray) | 0–31 ms/min | 0–155 ms/min (≈0.01 %) |
+| Idle GPU | 0 % | 0 % |
+| Private memory | 126–134 MB | 131–136 MB |
+| Startup, window / ready (median of 7) | 505 / 556 ms | 532 / 580 ms |
+
+One earlier Phase 1 idle round read 161 MB and 0.5 % GPU. It ran at the same time as another measurement and did not repeat in two later rounds.
+
+**Compute cost** (nothing applied):
+- LUT fit: ~95 ms, cached per 1 % intensity.
+- SDR LUT profile: 0.4 ms.
+- HDR profile (curves + profile): 1.1 ms.
+- Gamma ramp with curves: 0.23 ms.
+
+**Display latency:** MHC2 (LUT, HDR look) and gamma ramps are fixed-function GPU output stages, so Microsoft documents no added frame. The Magnifier matrix can add up to one frame (as before). Not measured: that needs capture hardware.
+
+**Not done / follow-ups:**
+- Per-monitor colour (parked).
+- With HDR on one monitor, SDR monitors don't get the matrix or gamma effects (existing behaviour).
+- AMD ADLX HDR 3D LUT backend (untestable here).
+- #13 GPU-vs-monitor scaling.
+- #16 linked brightness (untested).
 
 ## Phase 2: Advanced Display Management
 
@@ -204,21 +359,7 @@ Checked individually on 2026-12-02 against the files in each official repository
 
 ## NVIDIA 3D LUT research
 
-Done before Phase 1, as requested. Conclusion: **there is no safe, documented way to apply a true desktop-wide 3D LUT on NVIDIA.**
-
-- **NVAPI** (public) has no 3D-LUT or desktop colour-pipeline entry points. Its colour-related calls are vibrance
-  (via undocumented setting IDs, already used and recoverable), HDR metadata and colour-format/bit-depth control.
-- **novideo_srgb's approach** uses an undocumented NVIDIA colour-space-conversion call (a 3×3 matrix plus per-channel
-  curves, not a 3D LUT). It stops working under HDR on drivers since 531.79. Undocumented and fragile: excluded.
-- **dwm_lut** injects into the Desktop Window Manager: excluded (injection).
-- **Safe options for NVIDIA:**
-  1. *Approximate a `.cube` with a 3×3 matrix + per-channel 1D curves* (Windows colour matrix + GDI gamma ramp, both
-     already used and recoverable). Exact for LUTs that are separable or linear-plus-curve; NOXEL would compute and show
-     the approximation error and label it "approximated".
-  2. *Windows 11 Auto Color Management / ICC with MHC2* (matrix + 1D, applied by Windows, survives HDR better).
-     Per-display, documented. Requires generating an ICC profile; to research in Phase 1.
-- **AMD and Intel** have true per-display 3D LUTs in their official SDKs, but both SDK licences currently conflict with
-  NOXEL's GPL-3.0 (see above).
+Superseded by **Safety and compatibility policy › 3D LUT research** near the top of this file.
 
 ## Architecture items (cross-phase)
 

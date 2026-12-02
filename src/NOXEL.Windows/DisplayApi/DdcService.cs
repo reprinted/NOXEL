@@ -10,17 +10,18 @@ namespace Noxel.Windows.DisplayApi;
 public readonly record struct DdcValue(uint Current, uint Max);
 
 /// <summary>
-/// Hardware brightness and contrast over DDC/CI, through Windows' documented Monitor Configuration API (dxva2).
-/// Only two VCP codes can ever be sent: 0x10 (brightness) and 0x12 (contrast). Nothing else (no factory reset, input
-/// switching, power or firmware codes) is reachable from this class. Calls are slow (tens of milliseconds) and can
+/// Hardware brightness, contrast and sharpness over DDC/CI, through Windows' documented Monitor Configuration API (dxva2).
+/// Only three VCP codes can ever be sent: 0x10 (brightness), 0x12 (contrast) and 0x87 (sharpness). Nothing else (no
+/// factory reset, input switching, power or firmware codes) is reachable from this class. Calls are slow (tens of milliseconds) and can
 /// block, so callers run them off the UI thread; writes are debounced by the caller to spare the monitor's memory.
 /// </summary>
 public static class DdcService
 {
     public const byte Brightness = 0x10;
     public const byte Contrast = 0x12;
+    public const byte Sharpness = 0x87;
 
-    private static bool Allowed(byte code) => code is Brightness or Contrast;
+    private static bool Allowed(byte code) => code is Brightness or Contrast or Sharpness;
 
     /// <summary>Reads a value, or null when the monitor doesn't answer (no DDC/CI, turned off in its menu, a dock, a TV...).</summary>
     public static DdcValue? Read(string gdiDeviceName, byte code)

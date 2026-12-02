@@ -180,12 +180,16 @@ public sealed partial class MonitorControlPage : Page
 
     private async Task LoadHardwareAsync(MonitorInfo d, StackPanel panel, TextBlock status)
     {
-        DdcValue? b, c;
+        DdcValue? b, c, sh;
         await DdcLane.WaitAsync();
-        try { (b, c) = await Task.Run(() => (DdcService.Read(d.DeviceName, DdcService.Brightness), DdcService.Read(d.DeviceName, DdcService.Contrast))); }
+        try
+        {
+            (b, c, sh) = await Task.Run(() => (DdcService.Read(d.DeviceName, DdcService.Brightness), DdcService.Read(d.DeviceName, DdcService.Contrast),
+                                                DdcService.Read(d.DeviceName, DdcService.Sharpness)));
+        }
         finally { DdcLane.Release(); }
         var res = Application.Current.Resources;
-        if (b is null && c is null)
+        if (b is null && c is null && sh is null)
         {
             status.Text = "This monitor doesn't answer over DDC/CI. Turn on \"DDC/CI\" in the monitor's own menu if it has that option; some monitors, TVs, docks and adapters don't support it.";
             return;
@@ -193,6 +197,7 @@ public sealed partial class MonitorControlPage : Page
         panel.Children.Remove(status);
         if (b is { } bv) panel.Children.Add(HardwareSlider(d, "Brightness", DdcService.Brightness, bv, linkable: true));
         if (c is { } cv) panel.Children.Add(HardwareSlider(d, "Contrast", DdcService.Contrast, cv, linkable: false));
+        if (sh is { } sv) panel.Children.Add(HardwareSlider(d, "Sharpness", DdcService.Sharpness, sv, linkable: false, sensitive: Noxel.Core.Safety.SafetyRegistry.MonitorSharpness));
         if (b is not null && _c.Monitors.Count(m => m.IsActive) > 1)
         {
             var link = new CheckBox { Content = "Move all monitors' brightness together", IsChecked = _c.Settings.LinkMonitorBrightness };
@@ -203,7 +208,7 @@ public sealed partial class MonitorControlPage : Page
             Text = "Changes the monitor itself, like its buttons: the monitor keeps the value. It isn't a color effect, so it doesn't show in screenshots or recordings." });
     }
 
-    private FrameworkElement HardwareSlider(MonitorInfo d, string label, byte code, DdcValue value, bool linkable)
+    private FrameworkElement HardwareSlider(MonitorInfo d, string label, byte code, DdcValue value, bool linkable, string? sensitive = null)
     {
         var res = Application.Current.Resources;
         var row = new Grid { ColumnSpacing = 12 };
@@ -218,9 +223,48 @@ public sealed partial class MonitorControlPage : Page
         row.Children.Add(name); row.Children.Add(slider); row.Children.Add(shown);
         if (linkable) _brightnessSliders[d.DeviceName] = slider;
 
-        double last = value.Current;
-        slider.ValueChanged += (_, e) =>
+        FrameworkElement result = row;
+        if (sensitive is not null && Noxel.Core.Safety.SafetyRegistry.Find(sensitive) is { } feature)
         {
+            // Sensitive (monitor sharpness): icon; off in Gaming Safety Mode; asks once before the first change.
+            var wrap = new StackPanel { Spacing = 2 };
+            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            row.Children.Remove(name);
+            head.Children.Add(name);
+            head.Children.Add(SafetyDialog.Badge(feature));
+            Grid.SetColumn(head, 0);
+            row.Children.Insert(0, head);
+            wrap.Children.Add(row);
+            if (_c.Safety.WhyBlocked(sensitive) is { } why)
+            {
+                slider.IsEnabled = false;
+                wrap.Children.Add(new TextBlock { Style = (Style)res["FaintText"], TextWrapping = TextWrapping.Wrap,
+                    Text = why + " The monitor keeps its current sharpness; NOXEL just won't change it." });
+            }
+            result = wrap;
+        }
+
+        double last = value.Current;
+        bool reverting = false;
+        slider.ValueChanged += async (_, e) =>
+        {
+            if (reverting) return;
+            if (sensitive is not null && !_c.SensitiveAllowed(sensitive))
+            {
+                // Not acknowledged yet: put the slider back, ask, and only then send the value.
+                double wanted = e.NewValue;
+                reverting = true; slider.Value = last; reverting = false;
+                if (_c.Safety.WhyBlocked(sensitive) is not null || _askingHardware) return;
+                _askingHardware = true;
+                try
+                {
+                    if (!await SafetyDialog.ConfirmAsync(XamlRoot, ActualTheme, Noxel.Core.Safety.SafetyRegistry.Find(sensitive)!, _c.Safety)) return;
+                    _c.NotifySafetyChanged();
+                }
+                finally { _askingHardware = false; }
+                slider.Value = wanted;
+                return;
+            }
             shown.Text = ((int)e.NewValue).ToString();
             ScheduleWrite(d.DeviceName, code, (uint)e.NewValue);
             if (linkable && !_syncingSliders && _c.Settings.LinkMonitorBrightness)
@@ -238,8 +282,10 @@ public sealed partial class MonitorControlPage : Page
             }
             last = e.NewValue;
         };
-        return row;
+        return result;
     }
+
+    private bool _askingHardware;
 
     private sealed class PendingWrite { public required Microsoft.UI.Dispatching.DispatcherQueueTimer Timer; public uint Value; }
     private readonly Dictionary<(string Device, byte Code), PendingWrite> _ddcWrites = new();

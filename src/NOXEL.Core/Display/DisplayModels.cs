@@ -33,6 +33,8 @@ public sealed class MonitorInfo
     public uint TargetId { get; init; }
     /// <summary>Adapter LUID of the target, packed as (HighPart &lt;&lt; 32) | LowPart.</summary>
     public long TargetAdapter { get; init; }
+    /// <summary>Display source id from QueryDisplayConfig (with the adapter, identifies the display for color profiles).</summary>
+    public uint SourceId { get; init; }
     public string AdapterName { get; init; } = "";
     public string Connection { get; init; } = "Unknown";
     public bool IsPrimary { get; init; }

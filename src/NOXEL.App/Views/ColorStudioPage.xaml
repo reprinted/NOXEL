@@ -52,12 +52,23 @@
                     </StackPanel>
                     <StackPanel x:Name="MasterPanel" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="12">
                         <TextBlock x:Name="AppliedText" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                        <ContentPresenter x:Name="SafetyBadgeHost" VerticalAlignment="Center" />
                         <ToggleSwitch x:Name="MasterSwitch" OnContent="Effects on" OffContent="Effects off" Toggled="OnMasterToggled" AutomationProperties.Name="Color effects" />
                     </StackPanel>
                 </Grid>
 
                 <InfoBar x:Name="HdrBar" Severity="Warning" IsClosable="False" Title="HDR is on"
-                         Message="Windows ignores color matrices and gamma ramps for HDR output. Turn HDR off in Windows display settings to use those controls." />
+                         Message="Windows ignores color matrices and gamma ramps for HDR output, so the look doesn't reach HDR displays on its own.">
+                    <StackPanel Spacing="6" Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <ToggleSwitch x:Name="HdrSwitch" OnContent="Look in HDR (Beta) on" OffContent="Look in HDR (Beta) off" Toggled="OnHdrToggled"
+                                          AutomationProperties.Name="Apply the look in HDR (Beta)" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
+                                   Text="Applies the look through Windows' HDR color profile pipeline: saturation and temperature in linear light, the tone controls, curves and LUT up to the SDR white level, HDR highlights left bright. NOXEL copies the luminance Windows reports and keeps any HDR calibration profile in effect underneath. It's removed when the look is off or NOXEL exits." />
+                        <TextBlock x:Name="HdrStatus" Style="{StaticResource BodyText}" TextWrapping="Wrap" Visibility="Collapsed" />
+                    </StackPanel>
+                </InfoBar>
 
                 <Grid ColumnSpacing="16" RowSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -69,6 +80,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
+                    <StackPanel Spacing="16" VerticalAlignment="Top">
                     <Border Style="{StaticResource GlassCard}" VerticalAlignment="Top" Padding="20,18">
                         <StackPanel Spacing="4">
                             <Grid Margin="0,0,0,8" ColumnSpacing="12" RowSpacing="8">
@@ -92,6 +104,192 @@
                                        Text="Type a value and press Enter for an exact setting. Double-click a slider to reset it." />
                         </StackPanel>
                     </Border>
+
+                    <!-- RGB curves: master + per-channel tone curves in the gamma ramp (Sensitive). -->
+                    <Border Style="{StaticResource GlassCard}" Padding="20,18">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="RGB curves" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                                        <ContentPresenter x:Name="CurveSafetyBadge" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
+                                               Text="Reshape tones for all channels or one at a time. Click to add a point, drag to move it, double-click to remove it." />
+                                </StackPanel>
+                                <Button x:Name="CurveResetAll" Grid.Column="1" Content="Reset all" Click="OnCurveResetAll" VerticalAlignment="Top" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <RadioButton x:Name="CurveMaster" GroupName="CurveChannel" Content="Master" Checked="OnCurveChannel" MinWidth="0" Tag="0" />
+                                <RadioButton x:Name="CurveRed" GroupName="CurveChannel" Content="Red" Checked="OnCurveChannel" MinWidth="0" Tag="1" />
+                                <RadioButton x:Name="CurveGreen" GroupName="CurveChannel" Content="Green" Checked="OnCurveChannel" MinWidth="0" Tag="2" />
+                                <RadioButton x:Name="CurveBlue" GroupName="CurveChannel" Content="Blue" Checked="OnCurveChannel" MinWidth="0" Tag="3" />
+                            </StackPanel>
+                            <ContentControl x:Name="CurveFocus" IsTabStop="True" UseSystemFocusVisuals="True" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                            HorizontalAlignment="Stretch" MaxWidth="520" KeyDown="OnCurveKey" GotFocus="OnCurveFocus" LostFocus="OnCurveFocus"
+                                            AutomationProperties.Name="Curve editor. Tab or Shift+Tab selects a point, arrow keys move it, Shift moves further, Insert adds a point, Delete removes it.">
+                                <Border x:Name="CurveFrame" Height="280" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource NoxelGlassStroke}"
+                                        Background="{ThemeResource NoxelGlassFillSubtle}">
+                                    <Canvas x:Name="CurveCanvas" Background="Transparent" SizeChanged="OnCurveSize"
+                                            PointerPressed="OnCurvePressed" PointerMoved="OnCurveMoved" PointerReleased="OnCurveReleased"
+                                            PointerCaptureLost="OnCurveReleased" DoubleTapped="OnCurveDoubleTapped" />
+                                </Border>
+                            </ContentControl>
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CurveInfo" Style="{StaticResource FaintText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <Button x:Name="CurveResetChannel" Grid.Column="1" Content="Reset channel" Click="OnCurveResetChannel" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- LUT Approximation (Beta): matrix + curves approximation of a .cube LUT. Not true 3D LUT processing. -->
+                    <Border Style="{StaticResource GlassCard}" Padding="20,18">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="LUT Approximation" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Style="{StaticResource Badge}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0">
+                                    <TextBlock Text="Beta" Style="{StaticResource BadgeText}" />
+                                </Border>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ContentPresenter x:Name="LutSafetyBadge" VerticalAlignment="Center" />
+                                    <ToggleSwitch x:Name="LutSwitch" OnContent="LUT on" OffContent="LUT off" Toggled="OnLutToggled" Visibility="Collapsed"
+                                                  MinWidth="0" AutomationProperties.Name="LUT Approximation on or off" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
+                                       Text="Imports a .cube LUT and reproduces it as closely as a color matrix and per-channel curves allow. This is not true 3D LUT processing: LUTs that change one hue differently from others (teal and orange, single-color boosts) can't be reproduced and are refused." />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="LutImportButton" Content="Import .cube…" Click="OnLutImport" />
+                                <Button x:Name="LutUseButton" Content="Use this LUT" Style="{StaticResource NoxelPrimaryButton}" Click="OnLutUse" Visibility="Collapsed" />
+                                <Button x:Name="LutRemoveButton" Content="Remove LUT" Click="OnLutRemove" Visibility="Collapsed" />
+                            </StackPanel>
+                            <StackPanel x:Name="LutDetails" Spacing="10" Visibility="Collapsed">
+                                <TextBlock x:Name="LutName" Style="{StaticResource BodyText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Border x:Name="LutGradeChip" Style="{StaticResource Badge}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="LutGradeText" Style="{StaticResource BadgeText}" />
+                                    </Border>
+                                    <TextBlock x:Name="LutBackendText" Style="{StaticResource FaintText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock x:Name="LutAccuracyText" Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="44" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Intensity" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                                    <Slider x:Name="LutIntensity" Grid.Column="1" Minimum="0" Maximum="100" StepFrequency="1" Value="100" ValueChanged="OnLutIntensity"
+                                            AutomationProperties.Name="LUT intensity" />
+                                    <TextBlock x:Name="LutIntensityText" Grid.Column="2" Style="{StaticResource BodyText}" VerticalAlignment="Center" Text="100%" />
+                                </Grid>
+                                <ToggleSwitch x:Name="LutRecordSwitch" Header="Show in recordings and screen shares" OnContent="On: color matrix only, less accurate"
+                                              OffContent="Off: most accurate, not captured" Toggled="OnLutRecordToggled"
+                                              AutomationProperties.Name="Show the LUT in recordings and screen shares" />
+                                <TextBlock Text="PREVIEW" Style="{StaticResource SectionLabel}" />
+                                <Grid x:Name="LutPreviewGrid" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="4">
+                                        <Image x:Name="LutPreviewOriginal" Stretch="Uniform" AutomationProperties.Name="Preview: original colors" />
+                                        <TextBlock Text="Original" Style="{StaticResource FaintText}" HorizontalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="4">
+                                        <Image x:Name="LutPreviewReal" Stretch="Uniform" AutomationProperties.Name="Preview: the real LUT" />
+                                        <TextBlock Text="Real LUT" Style="{StaticResource FaintText}" HorizontalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="4">
+                                        <Image x:Name="LutPreviewApprox" Stretch="Uniform" AutomationProperties.Name="Preview: NOXEL's approximation" />
+                                        <TextBlock Text="NOXEL approximation" Style="{StaticResource FaintText}" HorizontalAlignment="Center" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="LutStatus" Style="{StaticResource FaintText}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Rectangle Height="1" Fill="{ThemeResource NoxelDivider}" />
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="LutPipelineText" Style="{StaticResource FaintText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <Button x:Name="LutPipelineButton" Grid.Column="1" Content="Check" Click="OnLutPipelineCheck"
+                                        AutomationProperties.Name="Check the Windows color profile pipeline" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Night warmth: automatic blue-light filter (standard color temperature on a schedule). -->
+                    <Border Style="{StaticResource GlassCard}" Padding="20,18">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Night warmth" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Text="Automatic blue-light filter: adds warmth in the evening and fades it out in the morning." Style="{StaticResource FaintText}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="NightSwitch" Grid.Column="1" OnContent="On" OffContent="Off" Toggled="OnNightChanged" AutomationProperties.Name="Night warmth" />
+                            </Grid>
+                            <StackPanel x:Name="NightDetails" Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="16">
+                                    <RadioButton x:Name="NightFixed" GroupName="NightMode" Content="Set times" Checked="OnNightChanged" />
+                                    <RadioButton x:Name="NightSun" GroupName="NightMode" Content="Sunset to sunrise" Checked="OnNightChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="NightTimes" Orientation="Horizontal" Spacing="12">
+                                    <TimePicker x:Name="NightStart" Header="From" MinuteIncrement="5" TimeChanged="OnNightTimeChanged" />
+                                    <TimePicker x:Name="NightEnd" Header="Until" MinuteIncrement="5" TimeChanged="OnNightTimeChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="NightLocation" Orientation="Horizontal" Spacing="12">
+                                    <NumberBox x:Name="NightLat" Header="Latitude" Minimum="-90" Maximum="90" SpinButtonPlacementMode="Hidden" Width="140"
+                                               PlaceholderText="e.g. 40.7" ValueChanged="OnNightNumberChanged" />
+                                    <NumberBox x:Name="NightLon" Header="Longitude" Minimum="-180" Maximum="180" SpinButtonPlacementMode="Hidden" Width="140"
+                                               PlaceholderText="e.g. -74.0" ValueChanged="OnNightNumberChanged" />
+                                </StackPanel>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="64" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="64" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Warmth" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                                    <Slider x:Name="NightWarmthSlider" Grid.Column="1" Minimum="5" Maximum="100" StepFrequency="1" ValueChanged="OnNightSlider" AutomationProperties.Name="Night warmth strength" />
+                                    <TextBlock x:Name="NightWarmthText" Grid.Column="2" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="64" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="64" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Fade" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                                    <Slider x:Name="NightFadeSlider" Grid.Column="1" Minimum="0" Maximum="120" StepFrequency="5" ValueChanged="OnNightSlider" AutomationProperties.Name="Night warmth fade minutes" />
+                                    <TextBlock x:Name="NightFadeText" Grid.Column="2" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock x:Name="NightStatus" Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
+                                           Text="Uses NOXEL's color temperature, so it adds to your look and shows on all displays. Your location is only used on this PC to work out sunset and sunrise. If Windows Night light is also on, both add warmth." />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    </StackPanel>
 
                     <StackPanel x:Name="SidePanel" Grid.Column="1" Spacing="16">
                         <Border Style="{StaticResource GlassCard}">
@@ -143,6 +341,8 @@
                                 <Button x:Name="RetryButton" Content="Retry" Click="OnRetry" HorizontalAlignment="Left" ToolTipService.ToolTip="Check the color engines again" />
                                 <Rectangle Height="1" Fill="{ThemeResource NoxelDivider}" />
                                 <TextBlock Style="{StaticResource FaintText}" Text="The color matrix is applied by Windows' compositor (like Windows color filters): it affects the desktop, windowed and borderless games, but not exclusive-fullscreen games, protected video or HDR. While it's active Windows composes every frame, which can add up to one frame of latency. Digital vibrance is applied by the NVIDIA driver and also works in exclusive fullscreen." />
+                                <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
+                                           Text="Recordings and screen shares show saturation, brightness, contrast and temperature (the color matrix), and a LUT with Show in recordings on. They don't show digital vibrance, gamma, Dark Boost, Highlights, RGB curves, a LUT through a Windows color profile or the HDR look, which are applied at the graphics card's output." />
                                 <TextBlock Style="{StaticResource FaintText}" Text="NOXEL never injects into games or installs drivers. Closing NOXEL (Exit) restores your original colors." />
                             </StackPanel>
                         </Border>

@@ -11,6 +11,7 @@ using Noxel.App.Infrastructure;
 using Noxel.App.Services;
 using Microsoft.UI.Xaml.Media.Animation;
 using Noxel.Core.Color;
+using Noxel.Core.Safety;
 
 namespace Noxel.App.Views;
 
@@ -41,6 +42,8 @@ public sealed partial class ColorStudioPage : Page
         (ColorControl.Contrast, "Contrast", "Separation between light and dark", "%"),
         (ColorControl.Gamma, "Gamma", "Midtone curve", ""),
         (ColorControl.Temperature, "Temperature", "Cooler blue to warmer amber", ""),
+        (ColorControl.DarkBoost, "Dark Boost", "Lift shadows without washing out the image", ""),
+        (ColorControl.Highlights, "Highlights", "Lower or raise the brightest tones", ""),
     };
 
     public ColorStudioPage()
@@ -50,10 +53,18 @@ public sealed partial class ColorStudioPage : Page
         Responsive.Attach(this);
         SmoothScroll.Attach(PageScroll);
         BuildRows();
-        Loaded += (_, _) => { _c.ColorChanged += Refresh; _c.PresetsChanged += Refresh; Refresh(); };
+        if (Noxel.Core.Safety.SafetyRegistry.Find(Noxel.Core.Safety.SafetyRegistry.ColorEffects) is { Level: > Noxel.Core.Safety.SafetyLevel.None } safety)
+            SafetyBadgeHost.Content = SafetyDialog.Badge(safety);
+        InitLut();
+        InitCurves();
+        Loaded += (_, _) => { _c.ColorChanged += Refresh; _c.PresetsChanged += Refresh; _c.SafetyChanged += Refresh; _c.LutChanged += OnLutStateChanged; _c.NightWarmthChanged += OnNightWarmthChanged; _c.HdrColorChanged += OnHdrChanged; Refresh(); RefreshLut(); RefreshNight(); };
         Unloaded += (_, _) =>
         {
             _c.ColorChanged -= Refresh;
+            _c.HdrColorChanged -= OnHdrChanged;
+            _c.SafetyChanged -= Refresh;
+            _c.LutChanged -= OnLutStateChanged;
+            _c.NightWarmthChanged -= OnNightWarmthChanged;
             _c.PresetsChanged -= Refresh;
             if (CompareButton.IsChecked == true) _c.Compare(false);
             Flush();
@@ -67,6 +78,8 @@ public sealed partial class ColorStudioPage : Page
         ColorControl.Brightness => ColorSettings.BrightnessRange,
         ColorControl.Contrast => ColorSettings.ContrastRange,
         ColorControl.Gamma => ColorSettings.GammaRange,
+        ColorControl.DarkBoost => ColorSettings.DarkBoostRange,
+        ColorControl.Highlights => ColorSettings.HighlightsRange,
         _ => ColorSettings.TemperatureRange,
     };
 
@@ -77,6 +90,8 @@ public sealed partial class ColorStudioPage : Page
         ColorControl.Brightness => s.Brightness,
         ColorControl.Contrast => s.Contrast,
         ColorControl.Gamma => s.Gamma,
+        ColorControl.DarkBoost => s.DarkBoost,
+        ColorControl.Highlights => s.Highlights,
         _ => s.Temperature,
     };
 
@@ -87,6 +102,8 @@ public sealed partial class ColorStudioPage : Page
         ColorControl.Brightness => s with { Brightness = v },
         ColorControl.Contrast => s with { Contrast = v },
         ColorControl.Gamma => s with { Gamma = v },
+        ColorControl.DarkBoost => s with { DarkBoost = v },
+        ColorControl.Highlights => s with { Highlights = v },
         _ => s with { Temperature = v },
     };
 
@@ -110,6 +127,15 @@ public sealed partial class ColorStudioPage : Page
             var badge = new Border { Style = (Style)Application.Current.Resources["Badge"], Margin = new Thickness(2, 0, 0, 0) };
             badge.Child = new TextBlock { Text = ColorCapabilities.EngineName(c).ToUpperInvariant(), Style = (Style)Application.Current.Resources["BadgeText"] };
             nameRow.Children.Add(badge);
+            // Sensitive controls (or ranges) carry the compatibility icon with its explanation.
+            var sensitive = c switch
+            {
+                ColorControl.Saturation => SafetyRegistry.ExtendedSaturation,
+                ColorControl.DarkBoost => SafetyRegistry.DarkBoost,
+                ColorControl.Highlights => SafetyRegistry.Highlights,
+                _ => null,
+            };
+            if (sensitive is not null && SafetyRegistry.Find(sensitive) is { } feature) nameRow.Children.Add(SafetyDialog.Badge(feature));
             title.Children.Add(nameRow);
             title.Children.Add(new TextBlock { Text = desc, Style = (Style)Application.Current.Resources["FaintText"] });
             Grid.SetColumnSpan(title, 4);
@@ -179,8 +205,10 @@ public sealed partial class ColorStudioPage : Page
             _pending = s;
             _dirty = false;
             MasterSwitch.IsOn = _c.ColorEnabled;
+            MasterSwitch.IsEnabled = _c.ColorBlockedReason is null;
+            ToolTipService.SetToolTip(MasterSwitch, _c.ColorBlockedReason);
             LiveSwitch.IsOn = App.Settings.LivePreview;
-            HdrBar.IsOpen = caps.HdrActive;
+            RefreshHdr();
             bool matrixReasonShown = false;
             foreach (var row in _rows.Values)
             {
@@ -201,7 +229,7 @@ public sealed partial class ColorStudioPage : Page
             }
             LookName.Text = _c.ActivePresetLabel;
             LookSummary.Text = s.Summary();
-            AppliedText.Text = _c.ColorEnabled ? "Applied to all displays" : "Effects are off";
+            AppliedText.Text = _c.ColorEnabled ? "Applied to all displays" : _c.ColorBlockedReason is not null ? "Off: Gaming Safety Mode" : "Effects are off";
             ApplyButton.Visibility = App.Settings.LivePreview && _c.ColorEnabled ? Visibility.Collapsed : Visibility.Visible;
             ApplyButton.Content = _c.ColorEnabled ? "Apply changes" : "Apply look";
             var active = _c.ActivePreset;
@@ -209,6 +237,7 @@ public sealed partial class ColorStudioPage : Page
             UpdatePresetButton.Content = active is null ? "" : $"Update \"{active.Name}\"";
             BuildEngineList(caps);
             RetryButton.Visibility = caps.MatrixAvailable && caps.RampAvailable && caps.VibranceAvailable ? Visibility.Collapsed : Visibility.Visible;
+            RefreshCurves();
         }
         finally { _updating = false; }
     }
@@ -275,6 +304,14 @@ public sealed partial class ColorStudioPage : Page
     {
         if (_updating || _updatingGlide || (_gliding > 0 && fromSlider)) return;
         v = row.Range.Clamp(Math.Round(v / row.Range.Step) * row.Range.Step);
+        // Sensitive range (saturation above 200 %, Dark Boost, Highlights): blocked by Gaming Safety Mode, or asks first.
+        if (ColorSafety.FeatureFor(row.Control, v) is { } feature && !_c.SensitiveAllowed(feature))
+        {
+            double safe = ColorSafety.SafeValue(row.Control, v);
+            if (_c.Safety.WhyBlocked(feature) is { } why) { if (!_sensitiveNoticeShown.Contains(feature)) { _c.Raise(SafetyRegistry.Find(feature)!.Name, why, NoticeKind.Info); _sensitiveNoticeShown.Add(feature); } }
+            else if (!_askingSensitive) _ = AskSensitiveAsync(row, feature, v);
+            v = safe;
+        }
         _updating = true;
         try
         {
@@ -286,6 +323,24 @@ public sealed partial class ColorStudioPage : Page
         _dirty = true;
         LookSummary.Text = _pending.Summary();
         if (App.Settings.LivePreview || !_c.ColorEnabled) ScheduleFlush();
+    }
+
+    private readonly HashSet<string> _sensitiveNoticeShown = new();
+    private bool _askingSensitive;
+
+    /// <summary>First use of a Sensitive color feature: the compatibility warning; on "I understand" the value goes back in.</summary>
+    private async Task AskSensitiveAsync(Row row, string feature, double wanted)
+    {
+        _askingSensitive = true;
+        try
+        {
+            if (await SafetyDialog.ConfirmAsync(XamlRoot, ActualTheme, SafetyRegistry.Find(feature)!, _c.Safety))
+            {
+                _c.NotifySafetyChanged();
+                OnValue(row, wanted, fromSlider: false);
+            }
+        }
+        finally { _askingSensitive = false; }
     }
 
     /// <summary>Throttles live updates to ~30 per second while dragging.</summary>

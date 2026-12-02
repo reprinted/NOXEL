@@ -148,6 +148,25 @@
                 </StackPanel>
             </Border>
 
+            <!-- Safety and compatibility -->
+            <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Safety and compatibility" Style="{StaticResource CardTitle}" />
+                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
+                               Text="NOXEL never injects code into other programs, never reads or changes game memory and never interferes with anti-cheat; features that would need that aren't built. Features that change what you see in games are marked, and none is ever described as guaranteed anti-cheat safe. Check your game's rules." />
+                    <ToggleSwitch x:Name="GamingSafetySwitch" Header="Gaming Safety Mode" OnContent="On: potentially sensitive features stay off" OffContent="Off"
+                                  Toggled="OnGamingSafetyToggled" AutomationProperties.Name="Gaming Safety Mode" />
+                    <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
+                               Text="On by default. Keeps every potentially sensitive feature off (planned: extended saturation, Dark Boost, LUTs, sharpening, overlays and the magnifier). Standard color effects, display, HDR and monitor settings aren't affected." />
+                    <TextBlock Text="POTENTIALLY SENSITIVE FEATURES" Style="{StaticResource SectionLabel}" Margin="0,6,0,0" />
+                    <StackPanel x:Name="SafetyFeatureList" Spacing="10" />
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button x:Name="ResetAcksButton" Content="Reset acknowledgments" Click="OnResetAcks" />
+                        <TextBlock x:Name="AcksStatus" Style="{StaticResource FaintText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Recovery and backup -->
             <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="10">

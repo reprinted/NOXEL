@@ -35,6 +35,8 @@ public sealed record Preset
     public PresetDisplay? Display { get; init; }
     public ColorSettings? Color { get; init; }
     public bool ColorEnabled { get; init; } = true;
+    /// <summary>LUT Approximation chosen for this look (the LUT file itself stays in NOXEL's data folder).</summary>
+    public Noxel.Core.Color.Lut.LutSelection? Lut { get; init; }
     public string? Hotkey { get; init; }
     public DateTimeOffset Created { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset Modified { get; init; } = DateTimeOffset.Now;

@@ -30,7 +30,15 @@ public static class LookCode
     {
         s = s.Clamped();
         var ci = CultureInfo.InvariantCulture;
-        return string.Create(ci, $"{Prefix} v={s.Vibrance:0} s={s.Saturation:0} b={s.Brightness:0} c={s.Contrast:0} g={s.Gamma:0.00} t={s.Temperature:0}");
+        var code = string.Create(ci, $"{Prefix} v={s.Vibrance:0} s={s.Saturation:0} b={s.Brightness:0} c={s.Contrast:0} g={s.Gamma:0.00} t={s.Temperature:0}");
+        // Newer keys only when used, so codes without them stay identical (older NOXEL versions ignore unknown keys).
+        if (Math.Abs(s.DarkBoost) > 0.01) code += string.Create(ci, $" d={s.DarkBoost:0}");
+        if (Math.Abs(s.Highlights) > 0.01) code += string.Create(ci, $" h={s.Highlights:0}");
+        if (!s.Curves.Master.IsIdentity) code += " km=" + s.Curves.Master.Encode();
+        if (!s.Curves.Red.IsIdentity) code += " kr=" + s.Curves.Red.Encode();
+        if (!s.Curves.Green.IsIdentity) code += " kg=" + s.Curves.Green.Encode();
+        if (!s.Curves.Blue.IsIdentity) code += " kb=" + s.Curves.Blue.Encode();
+        return code;
     }
 
     public static Result Parse(string? input)
@@ -53,6 +61,17 @@ public static class LookCode
             int eq = token.IndexOf('=');
             if (eq <= 0) continue;
             var key = token[..eq].Trim().ToLowerInvariant();
+            if (key is "km" or "kr" or "kg" or "kb")
+            {
+                if (Curve.Decode(token[(eq + 1)..].Trim()) is not { } curve) return new(null, null, $"\"{token}\" isn't a valid curve.");
+                s = s with { Curves = key switch
+                {
+                    "km" => s.Curves with { Master = curve }, "kr" => s.Curves with { Red = curve },
+                    "kg" => s.Curves with { Green = curve }, _ => s.Curves with { Blue = curve },
+                } };
+                found++;
+                continue;
+            }
             if (!double.TryParse(token[(eq + 1)..].Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v))
                 return new(null, null, $"\"{token}\" isn't a number.");
             s = key switch
@@ -63,6 +82,8 @@ public static class LookCode
                 "c" or "contrast" => s with { Contrast = v },
                 "g" or "gamma" => s with { Gamma = v },
                 "t" or "temperature" => s with { Temperature = v },
+                "d" or "darkboost" => s with { DarkBoost = v },
+                "h" or "highlights" => s with { Highlights = v },
                 _ => s,
             };
             found++;

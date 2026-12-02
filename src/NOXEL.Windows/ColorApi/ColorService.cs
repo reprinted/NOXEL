@@ -83,8 +83,15 @@ public sealed class ColorService
         FinishPendingRampRestore();
     }
 
+    /// <summary>
+    /// LUT Approximation through NOXEL's own engines (fallback when the Windows MHC2 pipeline isn't used). Composed into
+    /// the matrix and the gamma ramp on the next <see cref="Apply"/>; null = none.
+    /// </summary>
+    public Noxel.Core.Color.Lut.LutApproximation? EngineLut { get; set; }
+
     public ColorApplyResult Apply(ColorSettings settings)
     {
+        var lut = EngineLut;
         var s = settings.Clamped();
         var result = new ColorApplyResult();
         var caps = Capabilities;
@@ -99,17 +106,17 @@ public sealed class ColorService
 
         if (caps.MatrixAvailable)
         {
-            var err = _host.Invoke(() => _matrix.Apply(s));
+            var err = _host.Invoke(() => _matrix.Apply(s, lut));
             if (err is not null) result.Problems.Add(err);
         }
-        else if (!s.MatrixIsIdentity) result.Problems.Add("Saturation/brightness/contrast/temperature: " + caps.MatrixReason);
+        else if (!s.MatrixIsIdentity || lut is not null) result.Problems.Add("Saturation/brightness/contrast/temperature/LUT: " + caps.MatrixReason);
 
         if (caps.RampAvailable)
         {
-            if (!s.GammaIsDefault || _ramp.IsApplied)
-                result.Problems.AddRange(_ramp.Apply(s.Gamma, _devices));
+            if (!s.RampIsDefault || _ramp.IsApplied || lut is not null)
+                result.Problems.AddRange(_ramp.Apply(s, _devices, lut));
         }
-        else if (!s.GammaIsDefault) result.Problems.Add("Gamma: " + caps.RampReason);
+        else if (!s.RampIsDefault) result.Problems.Add("Gamma, Dark Boost and Highlights: " + caps.RampReason);
 
         Applied = s;
         LastResult = result;

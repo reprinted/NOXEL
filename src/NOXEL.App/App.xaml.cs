@@ -102,6 +102,24 @@ public partial class App : Application
             _ui.TryEnqueue(() => Controller.RaiseNotice(new Notice($"Updated to NOXEL v{Services.UpdateService.CurrentVersion()}",
                 "Your settings, presets and shortcuts were kept.", NoticeKind.Success)));
         _main?.OnBackendReady();
+#if DEBUG
+        // Design check only (Debug builds): show the compatibility warning with a sample feature.
+        // NOXEL_PREVIEW_SAFETY_DIALOG=1.
+        if (Environment.GetEnvironmentVariable("NOXEL_PREVIEW_SAFETY_DIALOG") == "1" && _main is { } previewMain)
+            _ui.TryEnqueue(async () =>
+            {
+                await Task.Delay(1500);
+                var sample = new Noxel.Core.Safety.FeatureSafety
+                {
+                    Id = "preview", Name = "Crosshair overlay (preview)", Level = Noxel.Core.Safety.SafetyLevel.Sensitive, Revision = 1,
+                    Mechanism = "Draws a click-through window above other windows. It never touches a game.",
+                    Facts = new[] { new Noxel.Core.Safety.SafetyFact(true, "No external process injection"), new Noxel.Core.Safety.SafetyFact(true, "No game memory modification"),
+                                    new Noxel.Core.Safety.SafetyFact(false, "Game compatibility is not guaranteed") },
+                };
+                var gate = new Noxel.Core.Safety.SafetyGate(() => new Dictionary<string, int>(), () => false, new[] { sample });
+                await SafetyDialog.ConfirmAsync(previewMain.Content.XamlRoot, ((FrameworkElement)previewMain.Content).ActualTheme, sample, gate);
+            });
+#endif
         if (startupLaunch && Settings.StartupOpensCompact) ShowCompact();
     }
 

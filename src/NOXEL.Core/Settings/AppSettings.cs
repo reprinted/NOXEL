@@ -100,6 +100,14 @@ public sealed class AppSettings
 
     // Color
     public ColorSettings WorkingColor { get; set; } = ColorSettings.Default;
+    /// <summary>LUT Approximation in the working look (applied while color effects are on), or null.</summary>
+    public Noxel.Core.Color.Lut.LutSelection? WorkingLut { get; set; }
+    /// <summary>Automatic blue-light filter (extra warmth on a schedule, applied while color effects are on).</summary>
+    public Noxel.Core.Color.NightWarmthSettings NightWarmth { get; set; } = new();
+    /// <summary>Result of the Windows LUT pipeline check: true = the MHC2 profile visibly worked, false = it didn't, null = not checked.</summary>
+    public bool? WindowsLutPipelineWorks { get; set; }
+    /// <summary>Apply the look on HDR displays too, through a Windows HDR color profile (Beta). Off by default.</summary>
+    public bool HdrColor { get; set; }
     public bool ColorEnabled { get; set; }
     public Guid? ActivePresetId { get; set; }
     public bool LivePreview { get; set; } = true;
@@ -118,6 +126,10 @@ public sealed class AppSettings
     public bool DiagnosticLogging { get; set; }
     /// <summary>Monitor Control: moving one monitor's hardware (DDC/CI) brightness moves the others by the same amount.</summary>
     public bool LinkMonitorBrightness { get; set; }
+    /// <summary>Safety and compatibility: acknowledged warnings, by feature id → the revision that was acknowledged.</summary>
+    public Dictionary<string, int> SafetyAcks { get; set; } = new();
+    /// <summary>Gaming Safety Mode (on by default): every feature with a safety level above None stays off.</summary>
+    public bool GamingSafetyMode { get; set; } = true;
 
     public static string ModeKey(string monitorId, DisplayMode m) => $"{monitorId}|{m.Width}|{m.Height}|{m.RefreshHz}";
     public static string ResolutionKey(string monitorId, int w, int h) => $"{monitorId}|{w}|{h}";
@@ -150,6 +162,9 @@ public sealed class AppSettings
         FavoriteResolutions ??= new();
         CompactPlacement ??= new();
         MainPlacement ??= new();
+        SafetyAcks ??= new();
+        NightWarmth = (NightWarmth ?? new()).Sanitized();
+        foreach (var k in SafetyAcks.Where(kv => kv.Value < 1 || kv.Key.Length > 64).Select(kv => kv.Key).ToList()) SafetyAcks.Remove(k);
         if (NativeMode is { Width: <= 0 } || NativeMode is { Height: <= 0 }) NativeMode = null;
         if (StretchedMode is { Width: <= 0 } || StretchedMode is { Height: <= 0 }) StretchedMode = null;
         return this;

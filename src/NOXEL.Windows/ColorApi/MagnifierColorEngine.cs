@@ -47,15 +47,17 @@ public sealed class MagnifierColorEngine
         }
     }
 
-    public string? Apply(ColorSettings s)
+    public string? Apply(ColorSettings s, Noxel.Core.Color.Lut.LutApproximation? lut = null)
     {
-        if (s.MatrixIsIdentity)
+        if (s.MatrixIsIdentity && lut is null)
         {
             Shutdown();
             return null;
         }
         if (!EnsureInit()) return "Windows refused to start the full-screen color effect. " + ConflictHint();
-        if (!Set(ColorMath.BuildColorMatrix(s)))
+        var matrix = ColorMath.BuildColorMatrix(s);
+        if (lut is not null) matrix = Noxel.Core.Color.Lut.LutEngineComposer.ComposeMatrix(matrix, lut);
+        if (!Set(matrix))
             return "Windows rejected the color matrix: another app is using the full-screen color effect. " + ConflictHint();
         IsApplied = true;
         return null;

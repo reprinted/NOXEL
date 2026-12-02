@@ -15,7 +15,7 @@ public sealed record ColorSettings
 {
     /// <summary>0..100, 50 = driver default (same scale as NVIDIA Control Panel).</summary>
     public double Vibrance { get; init; } = 50;
-    /// <summary>0..200 %, 100 = unchanged.</summary>
+    /// <summary>0..300 %, 100 = unchanged. Above 200 % is a Sensitive feature (extended saturation).</summary>
     public double Saturation { get; init; } = 100;
     /// <summary>-50..50, 0 = unchanged.</summary>
     public double Brightness { get; init; }
@@ -25,15 +25,25 @@ public sealed record ColorSettings
     public double Gamma { get; init; } = 1.0;
     /// <summary>-100 (cool) .. 100 (warm), 0 = unchanged.</summary>
     public double Temperature { get; init; }
+    /// <summary>0..100, 0 = off. Lifts shadows (gamma-ramp curve). Sensitive.</summary>
+    public double DarkBoost { get; init; }
+    /// <summary>-50..50, 0 = unchanged. Lowers or raises highlights (gamma-ramp curve). Sensitive.</summary>
+    public double Highlights { get; init; }
+    /// <summary>Master + per-channel curves (gamma ramp). Identity = off. Sensitive.</summary>
+    public ToneCurves Curves { get; init; } = ToneCurves.Identity;
 
     public static ColorSettings Default { get; } = new();
 
     public static readonly ColorRange VibranceRange = new(0, 100, 50, 1);
-    public static readonly ColorRange SaturationRange = new(0, 200, 100, 1);
+    public static readonly ColorRange SaturationRange = new(0, 300, 100, 1);
+    /// <summary>Saturation up to here is a standard adjustment; above it is the Sensitive "extended saturation".</summary>
+    public const double StandardSaturationMax = 200;
     public static readonly ColorRange BrightnessRange = new(-50, 50, 0, 1);
     public static readonly ColorRange ContrastRange = new(50, 150, 100, 1);
     public static readonly ColorRange GammaRange = new(0.5, 2.0, 1.0, 0.01);
     public static readonly ColorRange TemperatureRange = new(-100, 100, 0, 1);
+    public static readonly ColorRange DarkBoostRange = new(0, 100, 0, 1);
+    public static readonly ColorRange HighlightsRange = new(-50, 50, 0, 1);
 
     public ColorSettings Clamped() => this with
     {
@@ -43,9 +53,16 @@ public sealed record ColorSettings
         Contrast = ContrastRange.Clamp(Contrast),
         Gamma = GammaRange.Clamp(Gamma),
         Temperature = TemperatureRange.Clamp(Temperature),
+        DarkBoost = DarkBoostRange.Clamp(DarkBoost),
+        Highlights = HighlightsRange.Clamp(Highlights),
+        Curves = (Curves ?? ToneCurves.Identity).Sanitized(),
     };
 
     public bool GammaIsDefault => Math.Abs(Gamma - 1) < 0.001;
+    /// <summary>Dark Boost and Highlights both neutral.</summary>
+    public bool ToneIsNeutral => Math.Abs(DarkBoost) < 0.01 && Math.Abs(Highlights) < 0.01;
+    /// <summary>The gamma ramp has nothing to do (gamma 1.00 and no tone curve).</summary>
+    public bool RampIsDefault => GammaIsDefault && ToneIsNeutral && (Curves?.IsIdentity ?? true);
     public bool MatrixIsIdentity => Math.Abs(Saturation - 100) < 0.01 && Math.Abs(Brightness) < 0.01 && Math.Abs(Contrast - 100) < 0.01 && Math.Abs(Temperature) < 0.01;
     public bool VibranceIsDefault => Math.Abs(Vibrance - 50) < 0.01;
 
@@ -58,6 +75,9 @@ public sealed record ColorSettings
         if (Math.Abs(Contrast - 100) > 0.01) parts.Add($"Con {Contrast:0}%");
         if (Math.Abs(Gamma - 1) > 0.001) parts.Add($"γ {Gamma:0.00}");
         if (Math.Abs(Temperature) > 0.01) parts.Add($"Temp {Temperature:+0;-0}");
+        if (Math.Abs(DarkBoost) > 0.01) parts.Add($"Dark Boost {DarkBoost:0}");
+        if (Math.Abs(Highlights) > 0.01) parts.Add($"Highlights {Highlights:+0;-0}");
+        if (Curves is { IsIdentity: false }) parts.Add("Curves");
         return parts.Count == 0 ? "Neutral" : string.Join(" · ", parts);
     }
 }
@@ -67,7 +87,7 @@ public readonly record struct ColorRange(double Min, double Max, double Default,
     public double Clamp(double v) => double.IsFinite(v) ? Math.Clamp(v, Min, Max) : Default;
 }
 
-public enum ColorControl { Vibrance, Saturation, Brightness, Contrast, Gamma, Temperature }
+public enum ColorControl { Vibrance, Saturation, Brightness, Contrast, Gamma, Temperature, DarkBoost, Highlights }
 
 /// <summary>What the color engines can actually do on this machine right now.</summary>
 public sealed record ColorCapabilities
@@ -83,21 +103,21 @@ public sealed record ColorCapabilities
     public bool IsAvailable(ColorControl c) => c switch
     {
         ColorControl.Vibrance => VibranceAvailable,
-        ColorControl.Gamma => RampAvailable,
+        ColorControl.Gamma or ColorControl.DarkBoost or ColorControl.Highlights => RampAvailable,
         _ => MatrixAvailable,
     };
 
     public string ReasonFor(ColorControl c) => c switch
     {
         ColorControl.Vibrance => VibranceReason,
-        ColorControl.Gamma => RampReason,
+        ColorControl.Gamma or ColorControl.DarkBoost or ColorControl.Highlights => RampReason,
         _ => MatrixReason,
     };
 
     public static string EngineName(ColorControl c) => c switch
     {
         ColorControl.Vibrance => "NVIDIA driver",
-        ColorControl.Gamma => "Gamma ramp",
+        ColorControl.Gamma or ColorControl.DarkBoost or ColorControl.Highlights => "Gamma ramp",
         _ => "Color matrix",
     };
 }

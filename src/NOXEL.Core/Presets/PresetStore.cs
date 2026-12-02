@@ -259,6 +259,7 @@ public static class PresetValidator
             MonitorName = monitorId is null ? null : Clean(p.MonitorName, 64),
             Display = display,
             Color = color,
+            Lut = p.Lut?.Sanitized(),
             Hotkey = HotkeyGesture.Normalize(p.Hotkey),
             Created = Sane(p.Created),
             Modified = Sane(p.Modified),

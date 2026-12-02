@@ -81,7 +81,7 @@ public class ColorMathTests
     public void Clamped_RejectsOutOfRangeAndNaN()
     {
         var s = new ColorSettings { Saturation = 999, Gamma = double.NaN, Brightness = -80 }.Clamped();
-        Assert.Equal(200, s.Saturation);
+        Assert.Equal(ColorSettings.SaturationRange.Max, s.Saturation);
         Assert.Equal(1.0, s.Gamma);
         Assert.Equal(-50, s.Brightness);
     }
@@ -271,7 +271,7 @@ public class PresetTests : IDisposable
         Assert.False(p.IsBuiltIn);
         Assert.NotEqual(BuiltInPresets.OriginalId, p.Id);
         Assert.Equal("EvilName", p.Name);
-        Assert.Equal(200, p.Color!.Saturation);
+        Assert.Equal(ColorSettings.SaturationRange.Max, p.Color!.Saturation);
         Assert.Equal(0.5, p.Color.Gamma);
         Assert.Null(p.Hotkey);
         Assert.Equal(2, skipped2.Count);
@@ -355,7 +355,7 @@ public class LookCodeTests
     {
         var r = LookCode.Parse("noxel-look s=999 zzz=4 c=108%");
         Assert.True(r.Success);
-        Assert.Equal(200, r.Settings!.Saturation);
+        Assert.Equal(ColorSettings.SaturationRange.Max, r.Settings!.Saturation);
         Assert.Equal(108, r.Settings.Contrast);
         Assert.Equal(50, r.Settings.Vibrance);
     }
