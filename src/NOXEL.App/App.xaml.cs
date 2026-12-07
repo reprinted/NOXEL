@@ -274,8 +274,7 @@ public partial class App : Application
         p.Tick -= Tick;
         Controller.Changes.PendingEnded -= Ended;
         // Closed by a button (a revert already resolved it): anything but Keep goes back.
-        if (ReferenceEquals(Controller.Changes.Pending, p))
-            await Controller.Changes.ResolveAsync(answer == ContentDialogResult.Primary ? ChangeDecision.Keep : ChangeDecision.Revert);
+        await Controller.Changes.ResolveAsync(answer == ContentDialogResult.Primary ? ChangeDecision.Keep : ChangeDecision.Revert, expected: p);
     }
 
     // ------------------------------------------------------------ exit

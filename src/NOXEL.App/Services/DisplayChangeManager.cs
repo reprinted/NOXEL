@@ -91,6 +91,8 @@ public sealed class DisplayChangeManager
     /// emergency reset arriving together restore and record it only once.</summary>
     public PendingDisplayChange? Pending { get => Volatile.Read(ref _pending); private set => Volatile.Write(ref _pending, value); }
     private PendingDisplayChange? Take() => Interlocked.Exchange(ref _pending, null);
+    /// <summary>Claims <paramref name="expected"/> only if it is still the pending change (a stale timer or prompt can't touch a newer one).</summary>
+    private bool TryTake(PendingDisplayChange expected) => ReferenceEquals(Interlocked.CompareExchange(ref _pending, null, expected), expected);
     public event Action<PendingDisplayChange>? PendingStarted;
     public event Action<PendingDisplayChange, ChangeDecision>? PendingEnded;
 
@@ -210,9 +212,12 @@ public sealed class DisplayChangeManager
 
     /// <summary>Completes the pending change. Keep persists it; Revert/Timeout restore the captured mode.</summary>
     /// <param name="closePrompt">False only on exit: the window is going away and the restore must run before this returns.</param>
-    public async Task ResolveAsync(ChangeDecision decision, bool closePrompt = true)
+    /// <param name="expected">When given, only that change is resolved; if another one is pending by now, nothing happens.</param>
+    public async Task ResolveAsync(ChangeDecision decision, bool closePrompt = true, PendingDisplayChange? expected = null)
     {
-        var p = Take();
+        PendingDisplayChange? p;
+        if (expected is null) p = Take();
+        else p = TryTake(expected) ? expected : null;
         if (p is null) return;
         _timer?.Stop();
         if (decision == ChangeDecision.Keep && File.Exists(WatchdogRevertedPath))
@@ -417,7 +422,7 @@ public sealed class DisplayChangeManager
             if (p is null) { t.Stop(); return; }
             p.SecondsLeft--;
             p.RaiseTick();
-            if (p.SecondsLeft <= 0) _ = ResolveAsync(ChangeDecision.Timeout);
+            if (p.SecondsLeft <= 0) _ = ResolveAsync(ChangeDecision.Timeout, expected: p);
         };
         return t;
     }

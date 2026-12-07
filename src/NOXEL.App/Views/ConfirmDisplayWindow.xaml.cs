@@ -84,7 +84,7 @@ public sealed partial class ConfirmDisplayWindow : Window
     {
         if (_resolved) return;
         _resolved = true;
-        _ = App.Controller!.Changes.ResolveAsync(d);
+        _ = App.Controller!.Changes.ResolveAsync(d, expected: _p);
     }
 
     private void OnKeep(object sender, RoutedEventArgs e) => Resolve(ChangeDecision.Keep);
