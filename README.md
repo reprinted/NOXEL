@@ -10,28 +10,39 @@ Switch resolution and refresh rate, toggle between native and stretched modes, a
 
 **Latest stable release: [v1.1.1](https://github.com/reprinted/NOXEL-Releases/releases/tag/v1.1.1)** · [Telegram development updates](https://t.me/noxelhome)
 
+[![Latest release](https://img.shields.io/github/v/release/reprinted/NOXEL-Releases?color=7065ce)](https://github.com/reprinted/NOXEL-Releases/releases/latest) [![Release asset downloads](https://img.shields.io/github/downloads/reprinted/NOXEL-Releases/total?color=7065ce&label=release%20asset%20downloads)](https://github.com/reprinted/NOXEL-Releases/releases) [![License](https://img.shields.io/badge/license-GPL--3.0--only-7065ce)](LICENSE) [![Telegram](https://img.shields.io/badge/Telegram-Development%20updates-229ED9?logo=telegram&logoColor=white)](https://t.me/noxelhome)
+
 ## App preview
 
-![NOXEL Dashboard showing the active display mode, color profile, presets, and quick actions](docs/screenshots/noxel-dashboard.png)
+![NOXEL redesigned Settings page](docs/screenshots/v1.1/06-settings.png)
 
-*Earlier NOXEL v1.0.3 interface on Windows 11; some visuals have changed in v1.1.0.*
+*Actual v1.1.0 screenshots on Windows 11. The latest v1.1.1 patch fixes the Settings search caret.*
+
+| Monitor Control | Color Studio |
+|---|---|
+| ![Monitor arrangement](docs/screenshots/v1.1/04-monitor-control.png) | ![Color controls](docs/screenshots/v1.1/03-color-studio.png) |
+| **LUT Approximation (Beta)** | **Presets** |
+| ![LUT approximation preview](docs/screenshots/v1.1/05-lut-approximation.png) | ![Presets](docs/screenshots/v1.1/08-presets.png) |
 
 <details>
-<summary>See Display, Color Studio, and Presets</summary>
+<summary>More screenshots: search, recovery and compatibility</summary>
 
-### Display
+### Settings search
+![Filtered settings](docs/screenshots/v1.1/10-settings-search.png)
 
-![Display page showing available resolutions, refresh rates, and GPU scaling](docs/screenshots/noxel-display-resolutions.png)
+### Backup and recovery
+![Backup controls](docs/screenshots/v1.1/11-recovery.png)
 
-### Color Studio
-
-![Color Studio showing live preview and controls for vibrance, saturation, brightness, and contrast](docs/screenshots/noxel-color-studio.png)
-
-### Presets
-
-![Presets page showing built-in looks and options to save, import, export, and apply presets](docs/screenshots/noxel-presets.png)
+### Compatibility warning
+![Compatibility dialog](docs/screenshots/v1.1/07-compatibility-dialog.png)
 
 </details>
+
+## Follow development
+
+[**Join the NOXEL Telegram channel**](https://t.me/noxelhome) for development logs, upcoming features, UI previews, benchmarks and community polls. GitHub remains the official source for downloads and source code.
+
+![NOXEL community card](docs/screenshots/v1.1/12-telegram.png)
 
 ## Features
 
