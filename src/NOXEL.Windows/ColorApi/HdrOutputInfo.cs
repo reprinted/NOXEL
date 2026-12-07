@@ -56,6 +56,8 @@ public static unsafe class HdrOutputInfo
         IntPtr f;
         var iid = IidFactory1;
         if (CreateDXGIFactory1(&iid, &f) != 0) return res;
+        // DXGI_OUTPUT_DESC1 buffer, reused for every output (allocated once, not inside the loops).
+        byte* b = stackalloc byte[160];
         try
         {
             for (uint a = 0; a < 16; a++)
@@ -76,7 +78,7 @@ public static unsafe class HdrOutputInfo
                             try
                             {
                                 // DXGI_OUTPUT_DESC1: DeviceName[32] @0, BitsPerColor @96, ColorSpace @100, primaries @104 (8 floats), Min @136, Max @140, MaxFullFrame @144.
-                                byte* b = stackalloc byte[160];
+                                new Span<byte>(b, 160).Clear();
                                 if (((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)V(o6)[27])(o6, b) != 0) continue;
                                 var name = new string((char*)b);
                                 var prim = new double[8];
