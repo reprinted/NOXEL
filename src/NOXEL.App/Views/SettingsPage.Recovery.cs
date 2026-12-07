@@ -29,9 +29,9 @@ public sealed partial class SettingsPage
     private void LoadRecovery()
     {
         var hk = S.Hotkeys.TryGetValue(Noxel.Core.Hotkeys.HotkeyAction.EmergencyReset, out var b) && b.Enabled && !string.IsNullOrEmpty(b.Gesture) ? b.Gesture : null;
-        EmergencyText.Text = "Turns color effects off and puts every display back to its saved mode (undoing anything applied but not kept). "
+        EmergencyRow.Description = "Turns color effects off and puts every display back to its saved mode (undoing anything applied but not kept). "
             + (hk is null ? "Its shortcut is off; set one under Shortcuts." : $"Shortcut: {hk}. It works even if the NOXEL window stops responding.");
-        EditionText.Text = AppPaths.IsPortable
+        EditionRow.Description = AppPaths.IsPortable
             ? $"Portable edition. Settings are kept next to NOXEL.exe in {AppPaths.PortableFolderName}."
             : IsInstalledEdition ? $"Installed edition. Settings are kept in {AppPaths.Root}."
             : $"Portable NOXEL.exe. Settings are kept in {AppPaths.Root}.";

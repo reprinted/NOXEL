@@ -186,7 +186,19 @@ public sealed partial class ColorStudioPage : Page
             grid.Children.Add(reason);
 
             var row = new Row { Control = c, Range = range, Slider = slider, Number = number, Reset = reset, Reason = reason, Container = grid };
-            slider.ValueChanged += (_, e) => OnValue(row, e.NewValue, fromSlider: true);
+            // Only the user's own drag can hit the limit; refreshes and glides (which also change Value) never warn.
+            bool dragging = false;
+            slider.ValueChanged += (_, e) => { OnValue(row, e.NewValue, fromSlider: true); if (dragging) WarnIfAtLimit(row, e.NewValue); };
+            slider.AddHandler(PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => dragging = false), handledEventsToo: true);
+            slider.AddHandler(PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => dragging = false), handledEventsToo: true);
+            // Pressing or arrow keys at the blocked limit: say why it stops there (the value itself can't move).
+            slider.AddHandler(PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => { dragging = true; WarnIfAtLimit(row, slider.Value); }), handledEventsToo: true);
+            slider.AddHandler(KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
+            {
+                if (e.Key is global::Windows.System.VirtualKey.Right or global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.PageUp or global::Windows.System.VirtualKey.End
+                    or global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Down or global::Windows.System.VirtualKey.PageDown or global::Windows.System.VirtualKey.Home)
+                    WarnIfAtLimit(row, slider.Value);
+            }), handledEventsToo: true);
             slider.DoubleTapped += (_, _) => OnValue(row, range.Default, fromSlider: false);
             number.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) OnValue(row, e.NewValue, fromSlider: false); };
             reset.Click += (_, _) => OnValue(row, range.Default, fromSlider: false);
@@ -219,13 +231,20 @@ public sealed partial class ColorStudioPage : Page
                     if (matrixReasonShown) reason = "Unavailable for the same reason as Saturation.";
                     matrixReasonShown = true;
                 }
-                double v = Get(s, row.Control);
+                // Gaming Safety Mode: the slider can't go into the blocked range at all (range set before the value).
+                var (min, max) = ColorSafety.AllowedRange(row.Control, row.Range, Blocked);
+                row.Slider.Minimum = row.Number.Minimum = min;
+                row.Slider.Maximum = row.Number.Maximum = max;
+                double v = Math.Clamp(Get(s, row.Control), min, max);
                 GlideTo(row.Slider, v);
                 row.Number.Value = v;
                 row.Slider.IsEnabled = row.Number.IsEnabled = row.Reset.IsEnabled = ok;
                 row.Container.Opacity = ok ? 1 : 0.6;
+                if (ok && ColorSafety.LimitingFeature(row.Control, Blocked) is { } limit)
+                    reason = (limit == SafetyRegistry.ExtendedSaturation ? "Above 200 % is" : "Locked at 0:") +
+                             " blocked by Gaming Safety Mode (Settings › Safety and compatibility).";
                 row.Reason.Text = reason;
-                row.Reason.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+                row.Reason.Visibility = reason.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
             LookName.Text = _c.ActivePresetLabel;
             LookSummary.Text = s.Summary();
@@ -308,7 +327,7 @@ public sealed partial class ColorStudioPage : Page
         if (ColorSafety.FeatureFor(row.Control, v) is { } feature && !_c.SensitiveAllowed(feature))
         {
             double safe = ColorSafety.SafeValue(row.Control, v);
-            if (_c.Safety.WhyBlocked(feature) is { } why) { if (!_sensitiveNoticeShown.Contains(feature)) { _c.Raise(SafetyRegistry.Find(feature)!.Name, why, NoticeKind.Info); _sensitiveNoticeShown.Add(feature); } }
+            if (_c.Safety.WhyBlocked(feature) is { } why) _c.RaiseBlocked(feature, why);
             else if (!_askingSensitive) _ = AskSensitiveAsync(row, feature, v);
             v = safe;
         }
@@ -325,8 +344,18 @@ public sealed partial class ColorStudioPage : Page
         if (App.Settings.LivePreview || !_c.ColorEnabled) ScheduleFlush();
     }
 
-    private readonly HashSet<string> _sensitiveNoticeShown = new();
     private bool _askingSensitive;
+
+    private bool Blocked(string featureId) => _c.Safety.WhyBlocked(featureId) is not null;
+
+    /// <summary>At the edge of a range that Gaming Safety Mode cuts short: the warning saying where to turn it on.</summary>
+    private void WarnIfAtLimit(Row row, double value)
+    {
+        if (_updating || _updatingGlide || _gliding > 0 || ColorSafety.LimitingFeature(row.Control, Blocked) is not { } feature) return;
+        var (min, max) = ColorSafety.AllowedRange(row.Control, row.Range, Blocked);
+        bool atEdge = feature == SafetyRegistry.ExtendedSaturation ? value >= max - 1e-9 : true;
+        if (atEdge && _c.Safety.WhyBlocked(feature) is { } why) _c.RaiseBlocked(feature, why);
+    }
 
     /// <summary>First use of a Sensitive color feature: the compatibility warning; on "I understand" the value goes back in.</summary>
     private async Task AskSensitiveAsync(Row row, string feature, double wanted)

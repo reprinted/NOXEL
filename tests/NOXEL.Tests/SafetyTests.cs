@@ -41,6 +41,16 @@ public class SafetyTests
     }
 
     [Fact]
+    public void BlockedMessage_SaysWhereToTurnItOn()
+    {
+        var why = new SafetyGate(() => new Dictionary<string, int>(), () => true).WhyBlocked(SafetyRegistry.ExtendedSaturation);
+        Assert.NotNull(why);
+        Assert.Contains("Settings › Safety and compatibility", why);
+        Assert.Contains("turn Gaming Safety Mode off", why);
+        Assert.Null(new SafetyGate(() => new Dictionary<string, int>(), () => false).WhyBlocked(SafetyRegistry.ExtendedSaturation));
+    }
+
+    [Fact]
     public void GamingSafetyMode_IsOnByDefault()
     {
         Assert.True(new Noxel.Core.Settings.AppSettings().GamingSafetyMode);

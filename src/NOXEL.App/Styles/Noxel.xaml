@@ -2,7 +2,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:anim="using:Noxel.App.Animations"
-    xmlns:infra="using:Noxel.App.Infrastructure">
+    xmlns:infra="using:Noxel.App.Infrastructure"
+    xmlns:ctl="using:Noxel.App.Controls">
 
     <!--
         NOXEL design system. Brush instances in these theme dictionaries are mutated at runtime by
@@ -53,6 +54,10 @@
             <SolidColorBrush x:Key="NoxelTextTertiary" Color="#92929F" />
             <SolidColorBrush x:Key="NoxelSuccess" Color="#7BE0A6" />
             <SolidColorBrush x:Key="NoxelWarning" Color="#F4C46B" />
+            <SolidColorBrush x:Key="NoxelTelegram" Color="#5CB8F2" />
+            <SolidColorBrush x:Key="NoxelTelegramSoft" Color="#1A2AABEE" />
+            <SolidColorBrush x:Key="NoxelTelegramStroke" Color="#402AABEE" />
+            <Color x:Key="NoxelTelegramGlowColor">#552AABEE</Color>
             <SolidColorBrush x:Key="NoxelDanger" Color="#FF7A8A" />
             <SolidColorBrush x:Key="NoxelBadgeFill" Color="#1FFFFFFF" />
             <Color x:Key="NoxelGlowAColor">#7A55FF</Color>
@@ -135,6 +140,10 @@
             <SolidColorBrush x:Key="NoxelTextTertiary" Color="#6C6C78" />
             <SolidColorBrush x:Key="NoxelSuccess" Color="#1E8A55" />
             <SolidColorBrush x:Key="NoxelWarning" Color="#9A6200" />
+            <SolidColorBrush x:Key="NoxelTelegram" Color="#1677B8" />
+            <SolidColorBrush x:Key="NoxelTelegramSoft" Color="#142AABEE" />
+            <SolidColorBrush x:Key="NoxelTelegramStroke" Color="#402AABEE" />
+            <Color x:Key="NoxelTelegramGlowColor">#332AABEE</Color>
             <SolidColorBrush x:Key="NoxelDanger" Color="#C42B3F" />
             <SolidColorBrush x:Key="NoxelBadgeFill" Color="#142A1F60" />
             <Color x:Key="NoxelGlowAColor">#C7B5FF</Color>
@@ -203,6 +212,10 @@
             <SolidColorBrush x:Key="NoxelTextTertiary" Color="{ThemeResource SystemColorGrayTextColor}" />
             <SolidColorBrush x:Key="NoxelSuccess" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="NoxelWarning" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="NoxelTelegram" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="NoxelTelegramSoft" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="NoxelTelegramStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <Color x:Key="NoxelTelegramGlowColor">#00000000</Color>
             <SolidColorBrush x:Key="NoxelDanger" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="NoxelBadgeFill" Color="{ThemeResource SystemColorWindowColor}" />
             <Color x:Key="NoxelGlowAColor">#00000000</Color>
@@ -279,6 +292,9 @@
          but short of a circle so it never reads as a radio button. -->
     <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
         <Setter Property="CornerRadius" Value="7" />
+        <!-- WinUI pads the label from the top (8,5,0,0); centre it on the box instead. -->
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Padding" Value="8,0,0,0" />
     </Style>
     <Style x:Key="NoxelButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="FontFamily" Value="{StaticResource NoxelFontBody}" />
@@ -441,6 +457,59 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource NoxelRadiusCard}" />
         <Setter Property="Padding" Value="20" />
+    </Style>
+
+    <!-- Settings: a titled group of SettingRows in one glass card, rows split by thin dividers. -->
+    <Style x:Key="SettingsGroupTitle" TargetType="TextBlock" BasedOn="{StaticResource CardTitle}">
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="Margin" Value="4,0,0,0" />
+    </Style>
+
+    <Style x:Key="SettingsGroupCard" TargetType="Border" BasedOn="{StaticResource GlassCard}">
+        <Setter Property="Padding" Value="0,2" />
+    </Style>
+
+    <Style x:Key="RowSwitch" TargetType="ToggleSwitch">
+        <Setter Property="OnContent" Value="" />
+        <Setter Property="OffContent" Value="" />
+        <Setter Property="MinWidth" Value="0" />
+    </Style>
+
+    <Style TargetType="ctl:SettingRow">
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ctl:SettingRow">
+                    <Grid>
+                        <Rectangle x:Name="Divider" Height="1" VerticalAlignment="Top" Margin="20,0" Fill="{ThemeResource NoxelDivider}" />
+                        <StackPanel Padding="20,14">
+                            <Grid x:Name="RowGrid" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="24" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <ContentPresenter x:Name="IconHost" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                  Foreground="{ThemeResource NoxelTextSecondary}" AutomationProperties.AccessibilityView="Raw" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{TemplateBinding Title}" Style="{StaticResource BodyText}" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="DescriptionText" Text="{TemplateBinding Description}" Style="{StaticResource FaintText}" />
+                                </StackPanel>
+                                <ContentPresenter x:Name="ContentHost" Grid.Column="2" VerticalAlignment="Center"
+                                                  Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+                            </Grid>
+                            <ContentPresenter x:Name="BelowHost" Content="{TemplateBinding Below}" Margin="40,12,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- One spotlight per page, reserved for the display summary or selected mode. -->

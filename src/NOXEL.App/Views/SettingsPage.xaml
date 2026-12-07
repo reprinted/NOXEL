@@ -4,6 +4,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ctl="using:Noxel.App.Controls"
     Background="Transparent">
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnFindAccelerator" />
+    </Page.KeyboardAccelerators>
     <Grid>
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="Layout">
@@ -12,270 +15,369 @@
                 <VisualState x:Name="Narrow">
                     <VisualState.Setters>
                         <Setter Target="PagePanel.Padding" Value="16,8,16,24" />
-                        <Setter Target="PagePanel.Spacing" Value="16" />
+                        <Setter Target="PagePanel.Spacing" Value="20" />
                         <Setter Target="PageHeading.FontSize" Value="26" />
                         <Setter Target="ThemeRadios.MaxColumns" Value="1" />
+                        <Setter Target="SearchBox.MaxWidth" Value="10000" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
     <ScrollView x:Name="PageScroll">
-        <StackPanel x:Name="PagePanel" Padding="32,12,32,32" Spacing="24" MaxWidth="956" HorizontalAlignment="Left">
-            <StackPanel>
-                <TextBlock Text="Settings" x:Name="PageHeading" Style="{StaticResource PageTitle}" />
-                <TextBlock Text="Everything is stored locally in %LOCALAPPDATA%\NOXEL. The only network use is the update check." Style="{StaticResource PageSubtitle}" />
+        <StackPanel x:Name="PagePanel" Padding="32,12,32,32" Spacing="28" MaxWidth="980" HorizontalAlignment="Left">
+            <StackPanel Spacing="14">
+                <StackPanel>
+                    <TextBlock Text="Settings" x:Name="PageHeading" Style="{StaticResource PageTitle}" />
+                    <TextBlock Text="Everything is stored locally in %LOCALAPPDATA%\NOXEL. The only network use is the update check." Style="{StaticResource PageSubtitle}" />
+                </StackPanel>
+                <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Find a setting" MaxWidth="440" HorizontalAlignment="Left" MinWidth="280"
+                                QueryIcon="Find" TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown"
+                                AutomationProperties.Name="Find a setting" ToolTipService.ToolTip="Find a setting (Ctrl+F)" />
+                <TextBlock x:Name="NoResults" Style="{StaticResource MutedText}" Visibility="Collapsed" />
             </StackPanel>
 
-            <!-- Appearance -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="Appearance" Style="{StaticResource CardTitle}" />
-                    <RadioButtons x:Name="ThemeRadios" Header="Theme" MaxColumns="3" SelectionChanged="OnThemeChanged">
-                        <x:String>Dark</x:String>
-                        <x:String>Light</x:String>
-                        <x:String>Follow Windows</x:String>
-                    </RadioButtons>
-                    <TextBlock Text="Accent color" Style="{StaticResource BodyText}" />
-                    <VariableSizedWrapGrid x:Name="Swatches" Orientation="Horizontal" ItemWidth="48" ItemHeight="48" />
-                    <Grid ColumnSpacing="8" RowSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="HexBox" Width="120" PlaceholderText="#9B7BFF" MaxLength="7" AutomationProperties.Name="Custom accent color (hex)" KeyDown="OnHexKey" />
-                        <Button Grid.Column="1" Content="Use custom color" Click="OnHexApply" />
-                        <TextBlock x:Name="HexError" Grid.Column="2" Style="{StaticResource FaintText}" VerticalAlignment="Center" Foreground="{ThemeResource NoxelWarning}" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- Visual effects -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Visual effects" Style="{StaticResource CardTitle}" />
-                    <ToggleSwitch x:Name="TransparencySwitch" Header="Transparency" Toggled="OnAppearanceToggled" />
-                    <TextBlock Style="{StaticResource FaintText}" Text="Glass behind the window. Off uses solid backgrounds." Margin="0,-6,0,0" />
-                    <ComboBox x:Name="MaterialBox" Header="Window material" MinWidth="280" SelectionChanged="OnMaterialChanged">
-                        <ComboBoxItem Content="Mica (tinted from your wallpaper)" />
-                        <ComboBoxItem Content="Translucent (your desktop, blurred)" />
-                    </ComboBox>
-                    <TextBlock Style="{StaticResource FaintText}" Text="Translucent shows whatever is behind NOXEL through the glass, blurred. Glass intensity sets how much shows through. Windows turns the blur off by itself when Transparency effects or battery saver are off." Margin="0,-6,0,0" />
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="360" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <Slider x:Name="GlassSlider" Header="Glass intensity" Minimum="0" Maximum="100" StepFrequency="1" SmallChange="1" LargeChange="1" ValueChanged="OnGlassChanged" />
-                    </Grid>
-                    <ToggleSwitch x:Name="AnimationsSwitch" Header="Enable animations" Toggled="OnAppearanceToggled" />
-                    <TextBlock Style="{StaticResource FaintText}" Text="Page transitions, hover and press feedback, notices and slider movement. Off makes every change instant." Margin="0,-6,0,0" />
-                    <ToggleSwitch x:Name="MotionBlurSwitch" Header="Motion blur" Toggled="OnAppearanceToggled" />
-                    <TextBlock x:Name="MotionBlurNote" Style="{StaticResource FaintText}" Margin="0,-6,0,0"
-                               Text="A short fading motion trail behind pages as they slide in, drawn by the Windows compositor. Never used while scrolling or on dialogs." />
-                    <ToggleSwitch x:Name="SmoothScrollSwitch" Header="Smooth scrolling" Toggled="OnAppearanceToggled" />
-                    <TextBlock x:Name="SmoothScrollNote" Style="{StaticResource FaintText}" Margin="0,-6,0,0"
-                               Text="Use fluid scrolling and gentle momentum throughout NOXEL." />
-                    <ToggleSwitch x:Name="IntroSwitch" Header="Play intro on launch" Toggled="OnStartupToggled" />
-                    <TextBlock Style="{StaticResource FaintText}" Text="Show NOXEL's animated startup sequence." Margin="0,-6,0,0" />
-                    <TextBlock x:Name="IntroStatus" Style="{StaticResource MutedText}" />
-                </StackPanel>
-            </Border>
-
-            <!-- Accessibility -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Accessibility" Style="{StaticResource CardTitle}" />
-                    <ToggleSwitch x:Name="RespectSystemSwitch" Header="Respect Windows reduced-motion settings" Toggled="OnAppearanceToggled" />
-                    <TextBlock x:Name="SystemMotionNote" Style="{StaticResource FaintText}" Margin="0,-6,0,0" />
-                    <ToggleSwitch x:Name="ReducedMotionSwitch" Header="Reduced motion" Toggled="OnAppearanceToggled" />
-                    <TextBlock Style="{StaticResource FaintText}" Margin="0,-6,0,0"
-                               Text="Stops all of NOXEL's movement, including the intro, motion blur and smooth scrolling, whatever the options above say." />
-                </StackPanel>
-            </Border>
-
-            <!-- Startup -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="Startup and window" Style="{StaticResource CardTitle}" />
-                    <ToggleSwitch x:Name="StartWithWindowsSwitch" Header="Start NOXEL when I sign in to Windows" Toggled="OnStartupToggled" />
-                    <TextBlock Style="{StaticResource FaintText}" Text="Starts in the tray without the intro. Uses a per-user Run entry; no admin rights." />
-                    <ToggleSwitch x:Name="StartupCompactSwitch" Header="Open the compact view when started with Windows" Toggled="OnStartupToggled" />
-                    <ToggleSwitch x:Name="ReapplySwitch" Header="Turn my last look back on when NOXEL starts" Toggled="OnStartupToggled" />
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="360" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <ComboBox x:Name="DefaultPresetBox" Header="Preset to apply when started with Windows" HorizontalAlignment="Stretch" SelectionChanged="OnDefaultPresetChanged" />
-                    </Grid>
-                    <ToggleSwitch x:Name="MinimizeTraySwitch" Header="Minimize to the tray" Toggled="OnStartupToggled" />
-                    <ToggleSwitch x:Name="CloseTraySwitch" Header="Close button keeps NOXEL running in the tray" Toggled="OnStartupToggled" />
-                    <TextBlock Style="{StaticResource FaintText}" Text="When this is off, closing the window exits NOXEL and restores your original colors." />
-                </StackPanel>
-            </Border>
-
-            <!-- Hotkeys -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <Grid>
-                        <TextBlock Text="Shortcuts" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
-                        <ToggleSwitch x:Name="HotkeysSwitch" HorizontalAlignment="Right" OnContent="Enabled" OffContent="Disabled" Toggled="OnHotkeysToggled" AutomationProperties.Name="Enable global shortcuts" />
-                    </Grid>
-                    <TextBlock Style="{StaticResource FaintText}" Text="Global shortcuts work from anywhere, including games. Select a box and press the keys; Backspace clears, Esc cancels. A key without Ctrl/Alt (like F6) is taken from every other app while NOXEL runs." />
-                    <StackPanel x:Name="HotkeyRows" Spacing="8" />
-                    <Button Content="Reset shortcuts to defaults" Click="OnResetHotkeys" HorizontalAlignment="Left" />
-                </StackPanel>
-            </Border>
-
-            <!-- Display -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Display" Style="{StaticResource CardTitle}" />
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="420" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <ComboBox x:Name="PreferredMonitorBox" Header="Monitor used by the native / stretched toggle, tray and compact view" HorizontalAlignment="Stretch" SelectionChanged="OnPreferredMonitorChanged" />
-                    </Grid>
-                    <TextBlock x:Name="NativeStretchedSummary" Style="{StaticResource MutedText}" />
-                    <HyperlinkButton Content="Set native and stretched resolutions on the Display page" Click="OnOpenDisplay" Padding="0" />
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="360" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <Slider x:Name="ConfirmSlider" Header="Seconds before an unconfirmed display change reverts" Minimum="5" Maximum="60" StepFrequency="1" ValueChanged="OnConfirmChanged" />
-                    </Grid>
-                    <Button Content="Forget confirmed display modes" Click="OnForgetModes" HorizontalAlignment="Left"
-                            ToolTipService.ToolTip="Modes you confirmed once can be applied by hotkeys and presets without asking again. This makes NOXEL ask again." />
-                </StackPanel>
-            </Border>
-
-            <!-- Presets -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Presets" Style="{StaticResource CardTitle}" />
-                    <StackPanel Orientation="Vertical" Spacing="8" HorizontalAlignment="Left">
-                        <Button Content="Manage presets, import and export" Click="OnOpenPresets" />
-                        <Button Content="Restore built-in presets" Click="OnRestoreBuiltIns" />
+            <!-- ============================================================ Appearance -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Appearance" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="Theme" Glyph="&#xE771;" Keywords="dark light mode follow windows color scheme">
+                            <RadioButtons x:Name="ThemeRadios" MaxColumns="3" SelectionChanged="OnThemeChanged" AutomationProperties.Name="Theme">
+                                <x:String>Dark</x:String>
+                                <x:String>Light</x:String>
+                                <x:String>Follow Windows</x:String>
+                            </RadioButtons>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Accent color" Glyph="&#xE790;" Description="Used for highlights, switches and the timer line on notices." Keywords="accent colour hex custom purple">
+                            <ctl:SettingRow.Below>
+                                <StackPanel Spacing="10">
+                                    <VariableSizedWrapGrid x:Name="Swatches" Orientation="Horizontal" ItemWidth="48" ItemHeight="48" />
+                                    <Grid ColumnSpacing="8" RowSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="HexBox" Width="120" PlaceholderText="#9B7BFF" MaxLength="7" AutomationProperties.Name="Custom accent color (hex)" KeyDown="OnHexKey" />
+                                        <Button Grid.Column="1" Content="Use custom color" Click="OnHexApply" />
+                                        <TextBlock x:Name="HexError" Grid.Column="2" Style="{StaticResource FaintText}" VerticalAlignment="Center" Foreground="{ThemeResource NoxelWarning}" />
+                                    </Grid>
+                                </StackPanel>
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Transparency" Glyph="&#xE81E;" Description="Glass behind the window. Off uses solid backgrounds." Keywords="glass acrylic blur opaque">
+                            <ToggleSwitch x:Name="TransparencySwitch" Style="{StaticResource RowSwitch}" Toggled="OnAppearanceToggled" AutomationProperties.Name="Transparency" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Window material" Glyph="&#xE7C4;" Keywords="mica translucent backdrop wallpaper"
+                                        Description="Translucent shows whatever is behind NOXEL, blurred. Windows turns the blur off by itself when Transparency effects or battery saver are off.">
+                            <ComboBox x:Name="MaterialBox" Width="260" SelectionChanged="OnMaterialChanged" AutomationProperties.Name="Window material">
+                                <ComboBoxItem Content="Mica (wallpaper tint)" />
+                                <ComboBoxItem Content="Translucent (blurred desktop)" />
+                            </ComboBox>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Glass intensity" Glyph="&#xE706;" Description="How much shows through the glass." Keywords="opacity transparency strength">
+                            <Slider x:Name="GlassSlider" Width="220" Minimum="0" Maximum="100" StepFrequency="1" SmallChange="1" LargeChange="1" ValueChanged="OnGlassChanged" AutomationProperties.Name="Glass intensity" />
+                        </ctl:SettingRow>
                     </StackPanel>
-                </StackPanel>
-            </Border>
+                </Border>
+            </StackPanel>
 
-            <!-- Safety and compatibility -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Safety and compatibility" Style="{StaticResource CardTitle}" />
-                    <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
-                               Text="NOXEL never injects code into other programs, never reads or changes game memory and never interferes with anti-cheat; features that would need that aren't built. Features that change what you see in games are marked, and none is ever described as guaranteed anti-cheat safe. Check your game's rules." />
-                    <ToggleSwitch x:Name="GamingSafetySwitch" Header="Gaming Safety Mode" OnContent="On: potentially sensitive features stay off" OffContent="Off"
-                                  Toggled="OnGamingSafetyToggled" AutomationProperties.Name="Gaming Safety Mode" />
-                    <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
-                               Text="On by default. Keeps every potentially sensitive feature listed below off. Standard color effects, display, HDR and monitor settings aren't affected." />
-                    <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
-                               Text="Latency: saturation, brightness, contrast, temperature and LUT Approximation use Windows' full-screen color filter, which can add about one frame of display latency in games (frame rate is unaffected). Gamma, RGB curves, Dark Boost and Highlights use the gamma ramp, which measured no added latency. For the lowest latency, leave the filter-based controls at their defaults." />
-                    <TextBlock Text="POTENTIALLY SENSITIVE FEATURES" Style="{StaticResource SectionLabel}" Margin="0,6,0,0" />
-                    <StackPanel x:Name="SafetyFeatureList" Spacing="10" />
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Button x:Name="ResetAcksButton" Content="Reset acknowledgments" Click="OnResetAcks" />
-                        <TextBlock x:Name="AcksStatus" Style="{StaticResource FaintText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <!-- ============================================================ Motion -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Motion and accessibility" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="Animations" Glyph="&#xE768;" Description="Page transitions, hover and press feedback, notices and slider movement. Off makes every change instant." Keywords="animation transitions effects">
+                            <ToggleSwitch x:Name="AnimationsSwitch" Style="{StaticResource RowSwitch}" Toggled="OnAppearanceToggled" AutomationProperties.Name="Enable animations" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="MotionBlurRow" Title="Motion blur" Glyph="&#xE945;" Keywords="trail page transition">
+                            <ToggleSwitch x:Name="MotionBlurSwitch" Style="{StaticResource RowSwitch}" Toggled="OnAppearanceToggled" AutomationProperties.Name="Motion blur" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="SmoothScrollRow" Title="Smooth scrolling" Glyph="&#xE8CB;" Keywords="scroll momentum mouse wheel">
+                            <ToggleSwitch x:Name="SmoothScrollSwitch" Style="{StaticResource RowSwitch}" Toggled="OnAppearanceToggled" AutomationProperties.Name="Smooth scrolling" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="IntroRow" Title="Play intro on launch" Glyph="&#xE714;" Keywords="startup animation splash logo">
+                            <ToggleSwitch x:Name="IntroSwitch" Style="{StaticResource RowSwitch}" Toggled="OnStartupToggled" AutomationProperties.Name="Play intro on launch" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Reduced motion" Glyph="&#xE769;" Keywords="accessibility motion sickness still"
+                                        Description="Stops all of NOXEL's movement, including the intro, motion blur and smooth scrolling, whatever the options above say.">
+                            <ToggleSwitch x:Name="ReducedMotionSwitch" Style="{StaticResource RowSwitch}" Toggled="OnAppearanceToggled" AutomationProperties.Name="Reduced motion" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="SystemMotionRow" Title="Follow Windows animation settings" Glyph="&#xE776;" Keywords="accessibility reduced motion respect system animation effects">
+                            <ToggleSwitch x:Name="RespectSystemSwitch" Style="{StaticResource RowSwitch}" Toggled="OnAppearanceToggled" AutomationProperties.Name="Respect Windows reduced-motion settings" />
+                        </ctl:SettingRow>
                     </StackPanel>
-                </StackPanel>
-            </Border>
+                </Border>
+            </StackPanel>
 
-            <!-- Recovery and backup -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Recovery and backup" Style="{StaticResource CardTitle}" />
-                    <TextBlock Text="Emergency reset" Style="{StaticResource BodyText}" FontWeight="SemiBold" />
-                    <TextBlock x:Name="EmergencyText" Style="{StaticResource FaintText}" TextWrapping="Wrap" />
-                    <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="230" ItemHeight="44">
-                        <Button Content="Reset now" Click="OnEmergencyResetNow" />
-                        <Button Content="Create desktop shortcut" Click="OnCreateEmergencyShortcut"
-                                ToolTipService.ToolTip="A shortcut that runs the emergency reset, even when NOXEL isn't open" />
-                    </VariableSizedWrapGrid>
-                    <TextBlock Text="Backup" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,6,0,0" />
-                    <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
-                               Text="One file with your settings, presets and change history. Restoring checks the file first and backs up your current settings before replacing them." />
-                    <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="230" ItemHeight="44">
-                        <Button Content="Back up settings…" Click="OnBackup" />
-                        <Button Content="Restore from backup…" Click="OnRestoreBackup" />
-                    </VariableSizedWrapGrid>
-                    <TextBlock Text="Storage" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,6,0,0" />
-                    <TextBlock x:Name="EditionText" Style="{StaticResource FaintText}" TextWrapping="Wrap" />
-                    <ToggleSwitch x:Name="PortableSwitch" Header="Keep settings next to NOXEL.exe (portable)" Toggled="OnPortableToggled" />
-                    <TextBlock Text="Recent changes" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,6,0,0" />
-                    <TextBlock x:Name="HistoryEmpty" Style="{StaticResource FaintText}" Text="Display, color and preset changes will be listed here." />
-                    <StackPanel x:Name="HistoryList" Spacing="10" />
-                </StackPanel>
-            </Border>
+            <!-- ============================================================ Startup -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Startup and window" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="Start with Windows" Glyph="&#xE7E8;" Description="Starts in the tray without the intro when you sign in. Uses a per-user Run entry; no admin rights." Keywords="autostart boot login sign in">
+                            <ToggleSwitch x:Name="StartWithWindowsSwitch" Style="{StaticResource RowSwitch}" Toggled="OnStartupToggled" AutomationProperties.Name="Start NOXEL when I sign in to Windows" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Open the compact view at startup" Glyph="&#xE73F;" Description="When NOXEL is started with Windows." Keywords="compact small window">
+                            <ToggleSwitch x:Name="StartupCompactSwitch" Style="{StaticResource RowSwitch}" Toggled="OnStartupToggled" AutomationProperties.Name="Open the compact view when started with Windows" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Turn my last look back on" Glyph="&#xE72C;" Description="Reapplies your color look when NOXEL starts." Keywords="color look reapply restore startup">
+                            <ToggleSwitch x:Name="ReapplySwitch" Style="{StaticResource RowSwitch}" Toggled="OnStartupToggled" AutomationProperties.Name="Turn my last look back on when NOXEL starts" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Preset at startup" Glyph="&#xE8F1;" Description="Applied when NOXEL is started with Windows." Keywords="default preset startup">
+                            <ComboBox x:Name="DefaultPresetBox" Width="260" SelectionChanged="OnDefaultPresetChanged" AutomationProperties.Name="Preset to apply when started with Windows" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Minimize to the tray" Glyph="&#xE921;" Description="Minimizing hides NOXEL in the notification area." Keywords="tray notification area minimise">
+                            <ToggleSwitch x:Name="MinimizeTraySwitch" Style="{StaticResource RowSwitch}" Toggled="OnStartupToggled" AutomationProperties.Name="Minimize to the tray" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Keep running when closed" Glyph="&#xE8BB;" Description="When this is off, closing the window exits NOXEL and restores your original colors." Keywords="close tray exit background">
+                            <ToggleSwitch x:Name="CloseTraySwitch" Style="{StaticResource RowSwitch}" Toggled="OnStartupToggled" AutomationProperties.Name="Close button keeps NOXEL running in the tray" />
+                        </ctl:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
 
-            <!-- Updates -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Updates" Style="{StaticResource CardTitle}" />
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="360" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <ComboBox x:Name="UpdateModeBox" Header="When a new version is published" HorizontalAlignment="Stretch" SelectionChanged="OnUpdateModeChanged">
-                            <x:String>Notify me (recommended)</x:String>
-                            <x:String>Download automatically, ask before installing</x:String>
-                            <x:String>Only when I check</x:String>
-                        </ComboBox>
-                    </Grid>
-                    <Grid ColumnSpacing="16" RowSpacing="4">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
-                        <TextBlock Text="Installed" Style="{StaticResource MutedText}" />
-                        <TextBlock x:Name="UpdCurrent" Grid.Column="1" Style="{StaticResource BodyText}" FontWeight="SemiBold" />
-                        <TextBlock Grid.Row="1" Text="Latest" Style="{StaticResource MutedText}" />
-                        <TextBlock x:Name="UpdLatest" Grid.Row="1" Grid.Column="1" Style="{StaticResource BodyText}" />
-                        <TextBlock Grid.Row="2" Text="Last checked" Style="{StaticResource MutedText}" />
-                        <TextBlock x:Name="UpdChecked" Grid.Row="2" Grid.Column="1" Style="{StaticResource BodyText}" />
-                    </Grid>
-                    <TextBlock x:Name="UpdStatus" Style="{StaticResource MutedText}" />
-                    <StackPanel x:Name="UpdProgressPanel" Spacing="6" Visibility="Collapsed">
-                        <TextBlock x:Name="UpdFile" Style="{StaticResource BodyText}" FontWeight="Medium" />
-                        <ProgressBar x:Name="UpdBar" Maximum="100" CornerRadius="2" MinHeight="4" />
-                        <Grid>
-                            <TextBlock x:Name="UpdProgressText" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
-                            <Button x:Name="UpdCancel" Content="Cancel" HorizontalAlignment="Right" Click="OnUpdateCancel" />
+            <!-- ============================================================ Shortcuts -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Shortcuts" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="Global shortcuts" Glyph="&#xE765;" Keywords="hotkeys keyboard keys bindings"
+                                        Description="Work from anywhere, including games. Select a box and press the keys; Backspace clears, Esc cancels. A key without Ctrl/Alt (like F6) is taken from every other app while NOXEL runs.">
+                            <ToggleSwitch x:Name="HotkeysSwitch" Style="{StaticResource RowSwitch}" Toggled="OnHotkeysToggled" AutomationProperties.Name="Enable global shortcuts" />
+                            <ctl:SettingRow.Below>
+                                <StackPanel Spacing="10">
+                                    <StackPanel x:Name="HotkeyRows" Spacing="8" />
+                                    <Button Content="Reset shortcuts to defaults" Click="OnResetHotkeys" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- ============================================================ Display and presets -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Display and presets" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="Monitor for quick switching" Glyph="&#xE7F4;" Description="Used by the native / stretched toggle, the tray and the compact view." Keywords="preferred monitor screen display">
+                            <ComboBox x:Name="PreferredMonitorBox" Width="260" SelectionChanged="OnPreferredMonitorChanged" AutomationProperties.Name="Monitor used by the native / stretched toggle, tray and compact view" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="NativeRow" Title="Native and stretched resolutions" Glyph="&#xE9A6;" Keywords="resolution stretched native">
+                            <Button Content="Set on Display page" Click="OnOpenDisplay" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="ConfirmRow" Title="Keep or revert timeout" Glyph="&#xE916;" Keywords="confirm seconds revert countdown">
+                            <Slider x:Name="ConfirmSlider" Width="220" Minimum="5" Maximum="60" StepFrequency="1" ValueChanged="OnConfirmChanged"
+                                    AutomationProperties.Name="Seconds before an unconfirmed display change reverts" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Confirmed display modes" Glyph="&#xE74D;" Keywords="known good modes forget"
+                                        Description="Modes you confirmed once can be applied by shortcuts and presets without asking again. Forgetting them makes NOXEL ask again.">
+                            <Button Content="Forget" Click="OnForgetModes" AutomationProperties.Name="Forget confirmed display modes" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Presets" Glyph="&#xE8F1;" Description="Manage, import and export presets on the Presets page." Keywords="import export manage">
+                            <Button Content="Open Presets" Click="OnOpenPresets" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Built-in presets" Glyph="&#xE777;" Description="Brings back any built-in preset you deleted or changed." Keywords="restore default presets">
+                            <Button Content="Restore" Click="OnRestoreBuiltIns" AutomationProperties.Name="Restore built-in presets" />
+                        </ctl:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- ============================================================ Safety -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Safety and compatibility" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="Gaming Safety Mode" Glyph="&#xE7FC;" Keywords="anti-cheat games competitive sensitive blocked"
+                                        Description="On by default. Keeps every potentially sensitive feature below off. Standard color effects, display, HDR and monitor settings aren't affected.">
+                            <ToggleSwitch x:Name="GamingSafetySwitch" Style="{StaticResource RowSwitch}" Toggled="OnGamingSafetyToggled" AutomationProperties.Name="Gaming Safety Mode" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="How NOXEL works with games" Glyph="&#xEA18;" Keywords="injection memory anti-cheat safe"
+                                        Description="NOXEL never injects code into other programs, never reads or changes game memory and never interferes with anti-cheat; features that would need that aren't built. Features that change what you see in games are marked, and none is ever described as guaranteed anti-cheat safe. Check your game's rules." />
+                        <ctl:SettingRow Title="Display latency" Glyph="&#xE945;" Keywords="input lag latency frame delay performance"
+                                        Description="Saturation, brightness, contrast, temperature and LUT Approximation use Windows' full-screen color filter, which can add about one frame of display latency in games (frame rate is unaffected). Gamma, RGB curves, Dark Boost and Highlights use the gamma ramp, which measured no added latency. For the lowest latency, leave the filter-based controls at their defaults." />
+                        <ctl:SettingRow Title="Potentially sensitive features" Glyph="&#xE7BA;" Keywords="acknowledgment warnings extended saturation dark boost highlights curves sharpness lut">
+                            <Button x:Name="ResetAcksButton" Content="Reset acknowledgments" Click="OnResetAcks" />
+                            <ctl:SettingRow.Below>
+                                <StackPanel Spacing="10">
+                                    <TextBlock x:Name="AcksStatus" Style="{StaticResource FaintText}" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="SafetyFeatureList" Spacing="10" />
+                                </StackPanel>
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- ============================================================ Recovery -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Recovery and backup" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow x:Name="EmergencyRow" Title="Emergency reset" Glyph="&#xE777;" Keywords="reset restore broken black screen hotkey shortcut">
+                            <Button Content="Reset now" Click="OnEmergencyResetNow" />
+                            <ctl:SettingRow.Below>
+                                <Button Content="Create desktop shortcut" Click="OnCreateEmergencyShortcut" HorizontalAlignment="Left"
+                                        ToolTipService.ToolTip="A shortcut that runs the emergency reset, even when NOXEL isn't open" />
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Backup" Glyph="&#xE74E;" Keywords="backup restore export import save file"
+                                        Description="One file with your settings, presets and change history. Restoring checks the file first and backs up your current settings before replacing them.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Back up…" Click="OnBackup" AutomationProperties.Name="Back up settings" />
+                                <Button Content="Restore…" Click="OnRestoreBackup" AutomationProperties.Name="Restore from backup" />
+                            </StackPanel>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="EditionRow" Title="Settings storage" Glyph="&#xE88E;" Keywords="portable storage usb settings location">
+                            <ToggleSwitch x:Name="PortableSwitch" Style="{StaticResource RowSwitch}" Toggled="OnPortableToggled" AutomationProperties.Name="Keep settings next to NOXEL.exe (portable)" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Recent changes" Glyph="&#xE81C;" Keywords="history undo log changes">
+                            <ctl:SettingRow.Below>
+                                <StackPanel Spacing="10">
+                                    <TextBlock x:Name="HistoryEmpty" Style="{StaticResource FaintText}" Text="Display, color and preset changes will be listed here." />
+                                    <StackPanel x:Name="HistoryList" Spacing="10" />
+                                </StackPanel>
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- ============================================================ Updates -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Updates" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="When a new version is published" Glyph="&#xE895;" Keywords="update automatic download notify"
+                                        Description="Updates come only from github.com/reprinted/NOXEL-Releases over HTTPS, and are installed only after the size, SHA-256 checksum and version match.">
+                            <ComboBox x:Name="UpdateModeBox" Width="300" SelectionChanged="OnUpdateModeChanged" AutomationProperties.Name="When a new version is published">
+                                <x:String>Notify me (recommended)</x:String>
+                                <x:String>Download automatically, ask before installing</x:String>
+                                <x:String>Only when I check</x:String>
+                            </ComboBox>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Version" Glyph="&#xE946;" Keywords="update check release notes install download version"
+                                        Description="Checks happen shortly after start and once a day; nothing runs in between. Never installed during a display Keep/Revert confirmation.">
+                            <Button x:Name="UpdCheck" Content="Check for updates" Click="OnUpdateCheck" />
+                            <ctl:SettingRow.Below>
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="16" RowSpacing="4">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                        <TextBlock Text="Installed" Style="{StaticResource MutedText}" />
+                                        <TextBlock x:Name="UpdCurrent" Grid.Column="1" Style="{StaticResource BodyText}" FontWeight="SemiBold" />
+                                        <TextBlock Grid.Row="1" Text="Latest" Style="{StaticResource MutedText}" />
+                                        <TextBlock x:Name="UpdLatest" Grid.Row="1" Grid.Column="1" Style="{StaticResource BodyText}" />
+                                        <TextBlock Grid.Row="2" Text="Last checked" Style="{StaticResource MutedText}" />
+                                        <TextBlock x:Name="UpdChecked" Grid.Row="2" Grid.Column="1" Style="{StaticResource BodyText}" />
+                                    </Grid>
+                                    <TextBlock x:Name="UpdStatus" Style="{StaticResource MutedText}" />
+                                    <StackPanel x:Name="UpdProgressPanel" Spacing="6" Visibility="Collapsed">
+                                        <TextBlock x:Name="UpdFile" Style="{StaticResource BodyText}" FontWeight="Medium" />
+                                        <ProgressBar x:Name="UpdBar" Maximum="100" CornerRadius="2" MinHeight="4" />
+                                        <Grid>
+                                            <TextBlock x:Name="UpdProgressText" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+                                            <Button x:Name="UpdCancel" Content="Cancel" HorizontalAlignment="Right" Click="OnUpdateCancel" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="UpdNotes" Content="View release notes" Click="OnUpdateNotes" />
+                                        <Button x:Name="UpdDownload" Content="Download update" Click="OnUpdateDownload" />
+                                        <Button x:Name="UpdInstall" Content="Install update" Style="{StaticResource NoxelPrimaryButton}" Click="OnUpdateInstall" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- ============================================================ Diagnostics -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="Diagnostics" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <ctl:SettingRow Title="Diagnostic log" Glyph="&#xE9D9;" Keywords="logging debug troubleshoot crash"
+                                        Description="Records display and color operations and errors, never window titles, file contents or typed keys. Crash reports are always kept locally so a failed start can be explained.">
+                            <ToggleSwitch x:Name="LoggingSwitch" Style="{StaticResource RowSwitch}" Toggled="OnLoggingToggled" AutomationProperties.Name="Write a diagnostic log" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Logs and settings files" Glyph="&#xE8B7;" Keywords="folder logs delete settings files open">
+                            <ctl:SettingRow.Below>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Open log folder" Click="OnOpenLogs" />
+                                    <Button Content="Delete logs" Click="OnDeleteLogs" />
+                                    <Button Content="Open settings folder" Click="OnOpenSettingsFolder" />
+                                </StackPanel>
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- ============================================================ About -->
+            <StackPanel Spacing="10" Tag="group">
+                <TextBlock Text="About" Style="{StaticResource SettingsGroupTitle}" />
+                <Border Style="{StaticResource SettingsGroupCard}">
+                    <StackPanel>
+                        <Grid ColumnSpacing="18" Padding="20,18">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Image x:Name="AboutLogo" Source="ms-appx:///Assets/noxel-256.png" Width="72" Height="72" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <ctl:ShadowText Text="NOXEL" TextStyle="{StaticResource WordmarkLarge}" />
+                                <TextBlock x:Name="AboutVersion" Style="{StaticResource MutedText}" FontFamily="{StaticResource NoxelMono}" IsTextSelectionEnabled="True" />
+                                <TextBlock x:Name="AboutDeveloper" Style="{StaticResource MutedText}" />
+                                <TextBlock Style="{StaticResource FaintText}" Text="Requires Windows 10 version 1809 or later, or Windows 11 (64-bit)." />
+                            </StackPanel>
                         </Grid>
+                        <ctl:SettingRow Title="Source code and downloads" Glyph="&#xE943;" Keywords="github source code download releases open source"
+                                        Description="GitHub is the official place for NOXEL downloads and source code.">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="OnOpenSource" AutomationProperties.Name="Source code (opens your browser)">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="Source code" />
+                                        <FontIcon Glyph="&#xE8A7;" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource NoxelTextSecondary}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="OnOpenReleases" AutomationProperties.Name="Downloads on GitHub (opens your browser)" ToolTipService.ToolTip="github.com/reprinted/NOXEL-Releases">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="Downloads" />
+                                        <FontIcon Glyph="&#xE8A7;" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource NoxelTextSecondary}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow x:Name="TelegramRow" Title="Telegram channel" Keywords="telegram community channel news noxelhome"
+                                        Description="@noxelhome: development logs, upcoming feature previews, performance benchmarks, community polls, release announcements and early UI previews.">
+                            <Button Click="OnOpenTelegram" AutomationProperties.Name="Open the Telegram channel (opens your browser)" ToolTipService.ToolTip="Opens t.me/noxelhome in your browser">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Open channel" />
+                                    <FontIcon Glyph="&#xE8A7;" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource NoxelTelegram}" />
+                                </StackPanel>
+                            </Button>
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Telegram card on the Dashboard" Glyph="&#xE80F;" Description="Shows the &quot;Stay in the loop&quot; card at the bottom of the Dashboard." Keywords="telegram card dashboard community hide show">
+                            <ToggleSwitch x:Name="CommunityCardSwitch" Style="{StaticResource RowSwitch}" Toggled="OnCommunityCardToggled" AutomationProperties.Name="Show the Telegram card on the Dashboard" />
+                        </ctl:SettingRow>
+                        <ctl:SettingRow Title="Privacy" Glyph="&#xE72E;" Keywords="privacy telemetry network tracking data"
+                                        Description="No telemetry, accounts or administrator rights. The only network access is the update check (can be set to manual). Community links only open your browser when you click them. NOXEL never reads or injects into game processes, installs drivers or hooks, or captures the screen." />
+                        <ctl:SettingRow Title="License" Glyph="&#xE7C3;" Keywords="gpl license warranty copyright third-party notices nvidia fonts"
+                                        Description="Free software under the GNU General Public License, version 3 only, with ABSOLUTELY NO WARRANTY. Copyright © 2026 reprinted. Includes Microsoft .NET, the Windows App SDK (WinUI 3), the WebView2 loader and the Inter and Rajdhani fonts (SIL OFL 1.1). NVIDIA is a trademark of NVIDIA Corporation; NOXEL uses the driver's public NVAPI interface and is not affiliated with NVIDIA.">
+                            <ctl:SettingRow.Below>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="License (GPL v3)" Click="OnOpenLicense" />
+                                    <Button Content="Third-party notices" Click="OnOpenNotices" />
+                                    <Button Content="Open program folder" Click="OnOpenProgramFolder" />
+                                </StackPanel>
+                            </ctl:SettingRow.Below>
+                        </ctl:SettingRow>
                     </StackPanel>
-                    <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="180" ItemHeight="44">
-                        <Button x:Name="UpdCheck" Content="Check for updates" Click="OnUpdateCheck" />
-                        <Button x:Name="UpdNotes" Content="View release notes" Click="OnUpdateNotes" />
-                        <Button x:Name="UpdDownload" Content="Download update" Click="OnUpdateDownload" />
-                        <Button x:Name="UpdInstall" Content="Install update" Style="{StaticResource NoxelPrimaryButton}" Click="OnUpdateInstall" />
-                    </VariableSizedWrapGrid>
-                    <TextBlock Style="{StaticResource FaintText}"
-                               Text="Updates come only from github.com/reprinted/NOXEL-Releases over HTTPS. A download is installed only after its size, SHA-256 checksum and version match the release, and never during a display Keep/Revert confirmation. Checks happen shortly after start and once a day; nothing runs in between." />
-                </StackPanel>
-            </Border>
-
-            <!-- Diagnostics -->
-            <Border Style="{StaticResource GlassCard}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Diagnostics" Style="{StaticResource CardTitle}" />
-                    <ToggleSwitch x:Name="LoggingSwitch" Header="Write a diagnostic log" Toggled="OnLoggingToggled" />
-                    <TextBlock Style="{StaticResource FaintText}" Text="The log records display and color operations and errors, never window titles, file contents or typed keys. Crash reports are always kept locally so a failed start can be explained." />
-                    <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="170" ItemHeight="44">
-                        <Button Content="Open log folder" Click="OnOpenLogs" />
-                        <Button Content="Delete logs" Click="OnDeleteLogs" />
-                        <Button Content="Open settings folder" Click="OnOpenSettingsFolder" />
-                    </VariableSizedWrapGrid>
-                </StackPanel>
-            </Border>
-
-            <!-- About -->
-            <Border Style="{StaticResource GlassCard}">
-                <Grid ColumnSpacing="18">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Image x:Name="AboutLogo" Source="ms-appx:///Assets/noxel-256.png" Width="84" Height="84" VerticalAlignment="Top" />
-                    <StackPanel Grid.Column="1" Spacing="6">
-                        <ctl:ShadowText Text="NOXEL" TextStyle="{StaticResource WordmarkLarge}" />
-                        <TextBlock x:Name="AboutVersion" Style="{StaticResource MutedText}" FontFamily="{StaticResource NoxelMono}" IsTextSelectionEnabled="True" />
-                        <TextBlock x:Name="AboutDeveloper" Style="{StaticResource MutedText}" />
-                        <TextBlock Style="{StaticResource MutedText}" Text="Requires Windows 10 version 1809 or later, or Windows 11 (64-bit)." />
-                        <TextBlock Style="{StaticResource MutedText}" Text="NOXEL is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 only. It comes with ABSOLUTELY NO WARRANTY. Copyright © 2026 reprinted." />
-                        <TextBlock Style="{StaticResource FaintText}" Text="Includes third-party components under their own licenses: Microsoft .NET, the Windows App SDK (WinUI 3) and the WebView2 loader, and the Inter and Rajdhani fonts (SIL Open Font License 1.1). NVIDIA is a trademark of NVIDIA Corporation; NOXEL uses the driver's public NVAPI interface and is not affiliated with NVIDIA." />
-                        <TextBlock Style="{StaticResource FaintText}" Text="Privacy: no telemetry, accounts or administrator rights. The only network access is the update check against github.com/reprinted/NOXEL-Releases (can be set to manual). NOXEL never reads or injects into game processes, installs drivers or hooks, or captures the screen." />
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                            <Button Content="License (GPL v3)" Click="OnOpenLicense" />
-                            <Button Content="Source code" Click="OnOpenSource" />
-                            <Button Content="Third-party notices" Click="OnOpenNotices" />
-                            <Button Content="Open program folder" Click="OnOpenProgramFolder" />
-                        </StackPanel>
-                    </StackPanel>
-                </Grid>
-            </Border>
+                </Border>
+            </StackPanel>
         </StackPanel>
     </ScrollView>
     </Grid>

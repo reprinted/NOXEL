@@ -113,13 +113,19 @@ public partial class App : Application
             _ui.TryEnqueue(async () =>
             {
                 await Task.Delay(1500);
-                var sample = new Noxel.Core.Safety.FeatureSafety
+                // The "blocked" warning card, as shown when a slider hits a Gaming Safety Mode limit.
+                var ext = Noxel.Core.Safety.SafetyRegistry.ExtendedSaturation;
+                if (Environment.GetEnvironmentVariable("NOXEL_PREVIEW_SAFETY_DIALOG_TIMED") == "1")
                 {
-                    Id = "preview", Name = "Crosshair overlay (preview)", Level = Noxel.Core.Safety.SafetyLevel.Sensitive, Revision = 1,
-                    Mechanism = "Draws a click-through window above other windows. It never touches a game.",
-                    Facts = new[] { new Noxel.Core.Safety.SafetyFact(true, "No external process injection"), new Noxel.Core.Safety.SafetyFact(true, "No game memory modification"),
-                                    new Noxel.Core.Safety.SafetyFact(false, "Game compatibility is not guaranteed") },
-                };
+                    // Design check for the countdown line: only the real timed card, no dialog.
+                    Controller.RaiseBlocked(ext, new Noxel.Core.Safety.SafetyGate(() => new Dictionary<string, int>(), () => true).WhyBlocked(ext)!);
+                    return;
+                }
+                // Kept up for the design check (the real card closes after 6 s like other warnings).
+                Controller.RaiseNotice(new Notice("Extended saturation (above 200 %) is blocked",
+                    new Noxel.Core.Safety.SafetyGate(() => new Dictionary<string, int>(), () => true).WhyBlocked(ext)!, NoticeKind.Warning) { Persistent = true });
+                await Task.Delay(1000);
+                var sample = Noxel.Core.Safety.SafetyRegistry.Find(Noxel.Core.Safety.SafetyRegistry.ExtendedSaturation)!;
                 var gate = new Noxel.Core.Safety.SafetyGate(() => new Dictionary<string, int>(), () => false, new[] { sample });
                 await SafetyDialog.ConfirmAsync(previewMain.Content.XamlRoot, ((FrameworkElement)previewMain.Content).ActualTheme, sample, gate);
             });

@@ -216,7 +216,7 @@ public sealed class SafetyGate
     public string? WhyBlocked(string featureId, string? foregroundProcess = null)
     {
         if (Find(featureId) is not { } f || f.Level == SafetyLevel.None) return null;
-        if (_gamingSafetyMode()) return $"{f.Name} is off while Gaming Safety Mode is on (Settings › Safety and compatibility).";
+        if (_gamingSafetyMode()) return $"{f.Name} is off because Gaming Safety Mode is on. To use it, go to Settings › Safety and compatibility and turn Gaming Safety Mode off.";
         if (foregroundProcess is { Length: > 0 } p && f.RestrictedIn.Contains(p.ToLowerInvariant()))
             return $"{f.Name} is off while {p} is running: its rules don't allow it.";
         return null;

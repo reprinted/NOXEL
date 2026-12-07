@@ -90,7 +90,7 @@ public sealed partial class ColorStudioPage
     private bool CurveEditAllowed()
     {
         if (_c.SensitiveAllowed(SafetyRegistry.RgbCurves)) return true;
-        if (_c.Safety.WhyBlocked(SafetyRegistry.RgbCurves) is { } why) { _c.Raise("RGB curves", why, NoticeKind.Info); return false; }
+        if (_c.Safety.WhyBlocked(SafetyRegistry.RgbCurves) is { } why) { _c.RaiseBlocked(SafetyRegistry.RgbCurves, why); return false; }
         if (!_curveAsking) _ = AskCurvesAsync();
         return false;
     }

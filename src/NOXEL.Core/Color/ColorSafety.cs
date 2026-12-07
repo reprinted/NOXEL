@@ -25,6 +25,27 @@ public static class ColorSafety
         _ => value,
     };
 
+    /// <summary>
+    /// The range a control's slider may use when its Sensitive part is blocked (Gaming Safety Mode): saturation stops
+    /// at 200 %, Dark Boost and Highlights can't leave 0. Controls without a blocked part keep their full range.
+    /// </summary>
+    public static (double Min, double Max) AllowedRange(ColorControl control, ColorRange range, Func<string, bool> blocked) => control switch
+    {
+        ColorControl.Saturation when blocked(SafetyRegistry.ExtendedSaturation) => (range.Min, Math.Min(range.Max, ColorSettings.StandardSaturationMax)),
+        ColorControl.DarkBoost when blocked(SafetyRegistry.DarkBoost) => (0, 0),
+        ColorControl.Highlights when blocked(SafetyRegistry.Highlights) => (0, 0),
+        _ => (range.Min, range.Max),
+    };
+
+    /// <summary>The Sensitive feature that limits this control's range right now, or null.</summary>
+    public static string? LimitingFeature(ColorControl control, Func<string, bool> blocked) => control switch
+    {
+        ColorControl.Saturation when blocked(SafetyRegistry.ExtendedSaturation) => SafetyRegistry.ExtendedSaturation,
+        ColorControl.DarkBoost when blocked(SafetyRegistry.DarkBoost) => SafetyRegistry.DarkBoost,
+        ColorControl.Highlights when blocked(SafetyRegistry.Highlights) => SafetyRegistry.Highlights,
+        _ => null,
+    };
+
     /// <summary>The look as it may be applied: every Sensitive part that isn't allowed is made neutral.</summary>
     public static ColorSettings Restrict(ColorSettings s, Func<string, bool> allowed) => s with
     {

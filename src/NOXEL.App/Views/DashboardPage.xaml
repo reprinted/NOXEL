@@ -33,6 +33,9 @@
                         <Setter Target="StatsGrid.ItemWidth" Value="150" />
                         <Setter Target="ActionsGrid.ItemWidth" Value="140" />
                         <Setter Target="ActionsGrid.ItemHeight" Value="104" />
+                        <Setter Target="CommunityIconTile.Visibility" Value="Collapsed" />
+                        <Setter Target="CommunityIconCol.Width" Value="0" />
+                        <Setter Target="CommunityGrid.ColumnSpacing" Value="0" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -175,6 +178,52 @@
                         </Button>
                     </VariableSizedWrapGrid>
                 </StackPanel>
+            </Border>
+
+            <!-- Community: the official Telegram channel. Opens only on a click; closable, restored in Settings › About. -->
+            <Border x:Name="CommunityCard" Style="{StaticResource GlassCard}" Visibility="Collapsed"
+                    AutomationProperties.Name="NOXEL Telegram channel">
+                <Grid x:Name="CommunityGrid" ColumnSpacing="18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="CommunityIconCol" Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Icon tile with a soft blue light behind it (static; nothing animates). -->
+                    <Grid x:Name="CommunityIconTile" Width="56" Height="56" VerticalAlignment="Top">
+                        <Ellipse Width="96" Height="96" Margin="-20" IsHitTestVisible="False">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush>
+                                    <GradientStop Color="{ThemeResource NoxelTelegramGlowColor}" Offset="0" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
+                        <Border CornerRadius="16" Background="{ThemeResource NoxelTelegramSoft}" BorderBrush="{ThemeResource NoxelTelegramStroke}" BorderThickness="1">
+                            <ContentPresenter x:Name="CommunityIconHost" Foreground="{ThemeResource NoxelTelegram}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                        </Border>
+                    </Grid>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock Text="Stay in the loop" Style="{StaticResource CardTitle}" />
+                        <TextBlock Text="Development logs, upcoming features and release announcements." Style="{StaticResource BodyText}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="CommunityTopics" Style="{StaticResource FaintText}" TextWrapping="Wrap" />
+                        <TextBlock Text="Downloads and source code stay on GitHub." Style="{StaticResource FaintText}" TextWrapping="Wrap" />
+                        <Button x:Name="CommunityJoin" Style="{StaticResource SubtleGlassButton}" anim:Motion.HoverLift="True" Margin="0,6,0,0"
+                                Click="OnJoinTelegram" AutomationProperties.Name="Join the NOXEL channel on Telegram (opens your browser)"
+                                ToolTipService.ToolTip="Opens t.me/noxelhome in your browser">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="Join the NOXEL channel" />
+                                <FontIcon Glyph="&#xE8A7;" FontSize="12" Foreground="{ThemeResource NoxelTelegram}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <Button Grid.Column="2" Style="{StaticResource IconButton}" VerticalAlignment="Top" Margin="0,-8,-8,0"
+                            Click="OnDismissCommunity" AutomationProperties.Name="Hide the Telegram card"
+                            ToolTipService.ToolTip="Hide this card (Settings › About can show it again)">
+                        <FontIcon Glyph="&#xE711;" FontSize="12" Foreground="{ThemeResource NoxelTextSecondary}" />
+                    </Button>
+                </Grid>
             </Border>
         </StackPanel>
     </ScrollView>

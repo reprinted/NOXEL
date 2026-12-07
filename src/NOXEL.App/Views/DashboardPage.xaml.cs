@@ -30,6 +30,7 @@ public sealed partial class DashboardPage : Page
             _c.ColorChanged += Refresh;
             _c.PresetsChanged += Refresh;
             Refresh();
+            ShowCommunityCard();
         };
         Unloaded += (_, _) =>
         {
@@ -37,6 +38,33 @@ public sealed partial class DashboardPage : Page
             _c.ColorChanged -= Refresh;
             _c.PresetsChanged -= Refresh;
         };
+    }
+
+    // ------------------------------------------------------------ community card
+
+    private void ShowCommunityCard()
+    {
+        bool show = !App.Settings.CommunityCardDismissed;
+        if (show && CommunityIconHost.Content is null)
+        {
+            CommunityIconHost.Content = CommunityLink.Icon(28);
+            CommunityTopics.Text = CommunityLink.TopicsText + ".";
+        }
+        CommunityCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnJoinTelegram(object sender, RoutedEventArgs e) => CommunityLink.OpenTelegram();
+
+    private void OnDismissCommunity(object sender, RoutedEventArgs e)
+    {
+        App.Settings.CommunityCardDismissed = true;
+        _c.SaveSoon();
+        Motion.Disappear(CommunityCard, () =>
+        {
+            CommunityCard.Visibility = Visibility.Collapsed;
+            Motion.ResetVisual(CommunityCard);
+        });
+        _c.RaiseNotice(new Notice("Telegram card hidden", "You can show it again in Settings › About.", NoticeKind.Info));
     }
 
     private void Refresh()

@@ -122,7 +122,7 @@ public sealed partial class ColorStudioPage
     {
         if (_lutDraft is not { } sel || _lutFit is not { } fit) return;
         if (fit.Accuracy.Grade == LutGrade.Rejected) return;
-        if (_c.Safety.WhyBlocked(SafetyRegistry.LutApproximation) is { } blocked) { _c.Raise("LUT Approximation", blocked, NoticeKind.Info); return; }
+        if (_c.Safety.WhyBlocked(SafetyRegistry.LutApproximation) is { } blocked) { _c.RaiseBlocked(SafetyRegistry.LutApproximation, blocked); return; }
         if (_c.Safety.NeedsAcknowledgment(SafetyRegistry.LutApproximation)
             && !await SafetyDialog.ConfirmAsync(XamlRoot, ActualTheme, SafetyRegistry.Find(SafetyRegistry.LutApproximation)!, _c.Safety))
             return;

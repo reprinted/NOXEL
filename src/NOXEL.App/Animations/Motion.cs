@@ -175,6 +175,15 @@ public static class Motion
             if (entry.Key is FrameworkElement { IsLoaded: true }) ResetInteraction(entry.Key);
     }
 
+    /// <summary>Undoes <see cref="Disappear"/> (opacity and offset), so a hidden element shows normally next time.</summary>
+    public static void ResetVisual(UIElement element)
+    {
+        var visual = V(element);
+        visual.StopAnimation("Opacity");
+        visual.Opacity = 1f;
+        ResetInteraction(element);
+    }
+
     private static void ResetInteraction(UIElement element)
     {
         var visual = V(element);

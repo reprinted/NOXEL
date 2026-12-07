@@ -41,7 +41,19 @@ needs a `## x.y.z` section here before it can be released.
   color profile or NOXEL's engines, with an estimate of how close it gets.
 * Look codes include the new controls. Saturation above 200 % now applies.
 
+### New: Settings and community
+* **Redesigned Settings:** every option is now one row with a short explanation, grouped into clear sections, with a
+  **Find a setting** search box (Ctrl+F).
+* **Telegram channel:** a "Stay in the loop" card on the Dashboard and a link under Settings › About lead to the
+  official channel, [t.me/noxelhome](https://t.me/noxelhome). The card can be closed and brought back in Settings.
+  NOXEL never connects to Telegram itself; the link only opens your browser when you click it. GitHub stays the
+  official place for downloads and source code.
+
 ### Improvements and fixes
+* Trying to go past a limit that Gaming Safety Mode blocks now shows a warning that says where to turn it off, and
+  sliders stop at the allowed limit. Turning Gaming Safety Mode on also brings any blocked values back within range.
+* Safety warnings use the same dialog style as the display Keep / Revert prompt.
+* The countdown line on notices now has rounded ends.
 * After an update, NOXEL asks Windows to reload its icons, so the taskbar no longer keeps showing the old icon.
 * Settings, presets and shortcuts from 1.0.x are upgraded automatically (a backup of the old file is kept), and
   unknown fields from newer versions are preserved.
@@ -56,7 +68,7 @@ needs a `## x.y.z` section here before it can be released.
 * More in [docs/KNOWN-LIMITATIONS.md](https://github.com/reprinted/NOXEL/blob/main/docs/KNOWN-LIMITATIONS.md).
 
 ### Validation
-* 215 automated tests pass. A copy of real 1.0.3 settings and presets upgraded with every value kept.
+* 219 automated tests pass. A copy of real 1.0.3 settings and presets upgraded with every value kept.
 * Tested on Windows 11 23H2 with an NVIDIA RTX 4060 Ti.
 
 ## 1.0.3

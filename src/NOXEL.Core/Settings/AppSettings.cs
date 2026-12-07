@@ -69,6 +69,8 @@ public sealed class AppSettings
     public bool MotionBlur { get; set; }
     /// <summary>Eased mouse-wheel scrolling. Touchpad/touch always stay native.</summary>
     public bool SmoothScrolling { get; set; } = true;
+    /// <summary>The Dashboard's Telegram card was closed. Settings › About brings it back.</summary>
+    public bool CommunityCardDismissed { get; set; }
 
     // Startup & window
     public bool StartWithWindows { get; set; }

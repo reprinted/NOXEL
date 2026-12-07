@@ -73,7 +73,7 @@ public static class Dialogs
     /// always applied yet (for example when it opens while NOXEL is not the active window), so a lookup made only
     /// there can find nothing and silently skip the styling or the safe "focus Cancel" default.
     /// </summary>
-    private static void WhenPartReady(ContentDialog d, string name, Action<Button> action)
+    internal static void WhenPartReady(ContentDialog d, string name, Action<Button> action)
     {
         bool done = false;
         void OnLayout(object? sender, object e) => Try();

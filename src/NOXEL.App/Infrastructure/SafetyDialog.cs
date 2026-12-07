@@ -16,74 +16,71 @@ namespace Noxel.App.Infrastructure;
 /// </summary>
 public static class SafetyDialog
 {
-    // Theme-aware brushes need {ThemeResource}, so the layout is XAML; the text is filled in below.
-    private const string Layout = @"
-<StackPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Spacing='16' MaxWidth='440'>
-  <Grid>
-    <Grid Width='56' Height='56' HorizontalAlignment='Left'>
-      <Border CornerRadius='16' Background='{ThemeResource NoxelWarning}' Opacity='0.14' />
-      <Viewbox Width='28' Height='28'>
-        <Canvas Width='24' Height='24'>
-          <Path Data='M12,2.5 L19.5,5.3 V11 C19.5,15.8 16.3,19.6 12,21.5 C7.7,19.6 4.5,15.8 4.5,11 V5.3 Z' Stroke='{ThemeResource NoxelWarning}' StrokeThickness='1.8' StrokeLineJoin='Round' />
-          <Path Data='M12,8 V12.6' Stroke='{ThemeResource NoxelWarning}' StrokeThickness='2' StrokeStartLineCap='Round' StrokeEndLineCap='Round' />
-          <Ellipse Canvas.Left='10.9' Canvas.Top='14.8' Width='2.2' Height='2.2' Fill='{ThemeResource NoxelWarning}' />
-        </Canvas>
-      </Viewbox>
-    </Grid>
-    <TextBlock Text='NOXEL / Compatibility' HorizontalAlignment='Right' VerticalAlignment='Center' Foreground='{ThemeResource NoxelTextTertiary}' FontSize='13' />
-  </Grid>
-  <StackPanel Spacing='8'>
-    <TextBlock x:Name='Title' FontSize='22' FontWeight='SemiBold' TextWrapping='Wrap' Foreground='{ThemeResource NoxelTextPrimary}' />
-    <TextBlock x:Name='Lead' TextWrapping='Wrap' Foreground='{ThemeResource NoxelTextSecondary}' />
-    <TextBlock x:Name='How' TextWrapping='Wrap' FontSize='13' Foreground='{ThemeResource NoxelTextTertiary}' />
-  </StackPanel>
-  <Border Height='1' Background='{ThemeResource NoxelDivider}' />
-  <StackPanel x:Name='Facts' Spacing='10' />
-  <TextBlock Text=""Check your game's rules before using this feature during gameplay."" TextWrapping='Wrap' Foreground='{ThemeResource NoxelTextSecondary}' />
-  <CheckBox x:Name='Remember' Content='Remember my acknowledgment for this feature' />
-  <Grid ColumnSpacing='12' Margin='0,4,0,0'>
-    <Grid.ColumnDefinitions><ColumnDefinition Width='*' /><ColumnDefinition Width='*' /></Grid.ColumnDefinitions>
-    <Button x:Name='CancelButton' Content='Cancel' HorizontalAlignment='Stretch' />
-    <Button x:Name='AcceptButton' Grid.Column='1' Content='I understand' HorizontalAlignment='Stretch' />
-  </Grid>
-</StackPanel>";
+    /// <summary>"Extended saturation (above 200 %)" → ("Extended saturation", "above 200 %"); no brackets → (name, "").</summary>
+    internal static (string Name, string Detail) SplitName(string name)
+    {
+        int i = name.IndexOf(" (", StringComparison.Ordinal);
+        if (i <= 0 || !name.EndsWith(')')) return (name, "");
+        return (name[..i], name[(i + 2)..^1].Trim());
+    }
 
-    private const string FactXaml = @"
-<StackPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Orientation='Horizontal' Spacing='12'>
-  <FontIcon Glyph='{0}' FontSize='16' Foreground='{{ThemeResource {1}}}' VerticalAlignment='Center' />
-  <TextBlock Text='{2}' TextWrapping='Wrap' VerticalAlignment='Center' Foreground='{{ThemeResource NoxelTextPrimary}}' />
-</StackPanel>";
-
-    /// <summary>Shows the warning. True when the user chose "I understand" (the acknowledgment is recorded through the gate).</summary>
+    /// <summary>
+    /// Shows the warning in NOXEL's standard dialog (same look as "Keep these display settings?"): a question as the
+    /// title, one plain paragraph, the verified facts, the remember box, and Enable / Cancel. Cancel has the focus.
+    /// True when the user chose Enable (the acknowledgment is recorded through the gate).
+    /// </summary>
     public static async Task<bool> ConfirmAsync(XamlRoot root, ElementTheme theme, FeatureSafety f, SafetyGate gate)
     {
-        var content = (StackPanel)XamlReader.Load(Layout);
-        ((TextBlock)content.FindName("Title")).Text = $"Before you enable {f.Name}";
-        ((TextBlock)content.FindName("Lead")).Text = "This feature may be restricted by certain games or anti-cheat systems.";
-        ((TextBlock)content.FindName("How")).Text = f.Mechanism;
-        var facts = (StackPanel)content.FindName("Facts");
-        foreach (var fact in f.Facts)
+        var res = Application.Current.Resources;
+        var (name, detail) = SplitName(f.Name);
+        var panel = new StackPanel { Spacing = 8, MaxWidth = 420 };
+        panel.Children.Add(new TextBlock { Style = (Style)res["BodyText"], TextWrapping = TextWrapping.Wrap,
+            Text = "This feature may be restricted by some games or anti-cheat systems." });
+        panel.Children.Add(new TextBlock { Style = (Style)res["MutedText"], TextWrapping = TextWrapping.Wrap, Text = f.Mechanism });
+        var facts = new StackPanel { Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
+        foreach (var fact in f.Facts.OrderByDescending(x => x.Positive))
         {
-            var row = (StackPanel)XamlReader.Load(string.Format(FactXaml,
-                fact.Positive ? "&#xE930;" : "&#xE7BA;", fact.Positive ? "NoxelSuccess" : "NoxelWarning", System.Security.SecurityElement.Escape(fact.Text)));
-            AutomationProperties.SetName(row, (fact.Positive ? "Yes: " : "Caution: ") + fact.Text);
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var icon = new FontIcon { Glyph = fact.Positive ? "" : "", FontSize = 13, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 0, 0) };
+            icon.SetValue(FontIcon.ForegroundProperty, fact.Positive ? res["NoxelTextSecondary"] : res.ThemeDictionariesLookup("NoxelWarning"));
+            row.Children.Add(icon);
+            var text = new TextBlock { Text = fact.Text, Style = (Style)res["MutedText"], TextWrapping = TextWrapping.Wrap };
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+            AutomationProperties.SetName(row, (fact.Positive ? "Yes: " : "Note: ") + fact.Text);
             facts.Children.Add(row);
         }
-        var remember = (CheckBox)content.FindName("Remember");
-        // The buttons are part of the layout (Cancel left, the accent "I understand" right), so the dialog's own
-        // button row is hidden. Esc and Cancel both mean no.
-        var d = Dialogs.Create(root, theme, "", content, "", "");
-        d.Title = null;
-        d.PrimaryButtonText = ""; d.CloseButtonText = "";
-        bool accepted = false;
-        var res = Application.Current.Resources;
-        ((Button)content.FindName("CancelButton")).Style = (Style)res["NoxelDialogButton"];
-        ((Button)content.FindName("AcceptButton")).Style = (Style)res["NoxelDialogAccentButton"];
-        ((Button)content.FindName("CancelButton")).Click += (_, _) => d.Hide();
-        ((Button)content.FindName("AcceptButton")).Click += (_, _) => { accepted = true; d.Hide(); };
-        d.Opened += (_, _) => ((Button)content.FindName("CancelButton")).Focus(FocusState.Programmatic);
-        await d.ShowSafeAsync();
-        if (!accepted) return false;
+        panel.Children.Add(facts);
+        panel.Children.Add(new TextBlock { Style = (Style)res["MutedText"], TextWrapping = TextWrapping.Wrap,
+            Text = "Check your game's rules before using it during gameplay.", Margin = new Thickness(0, 6, 0, 0) });
+        var remember = new CheckBox { Content = "Remember my choice", Margin = new Thickness(0, 4, 0, 0) };
+        panel.Children.Add(remember);
+
+        // "Extended saturation" reads as "extended saturation" mid-sentence; names like "RGB curves" keep their case.
+        var lower = name.Length > 1 && char.IsUpper(name[0]) && !char.IsUpper(name[1]) ? char.ToLowerInvariant(name[0]) + name[1..] : name;
+        var title = detail.Length > 0 ? $"Enable {lower} ({detail})?" : $"Enable {lower}?";
+        var d = Dialogs.Create(root, theme, title, panel, "Enable", "Cancel");
+        // Warning symbol beside the title, in NOXEL's warning colour.
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var sign = new FontIcon { Glyph = "", FontSize = 20, VerticalAlignment = VerticalAlignment.Center };
+        sign.SetValue(FontIcon.ForegroundProperty, res.ThemeDictionariesLookup("NoxelWarning"));
+        AutomationProperties.SetAccessibilityView(sign, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        head.Children.Add(sign);
+        head.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 380 });
+        d.Title = head;
+        AutomationProperties.SetName(d, title);
+        // Start on Cancel (not the checkbox), so Enter never turns the feature on by accident.
+        // The dialog gives its first focusable element (the checkbox) the initial focus; send that first focus to Cancel.
+        bool first = true;
+        Dialogs.WhenPartReady(d, "CloseButton", b =>
+        {
+            if (remember.FocusState != FocusState.Unfocused) { first = false; b.Focus(FocusState.Programmatic); }
+            remember.GotFocus += (_, _) => { if (first) { first = false; b.Focus(FocusState.Programmatic); } };
+        });
+        d.Opened += (_, _) => _ = Task.Delay(400).ContinueWith(_ => first = false);
+        if (await d.ShowSafeAsync() != ContentDialogResult.Primary) return false;
         gate.Acknowledge(f.Id, remember.IsChecked == true);
         return true;
     }

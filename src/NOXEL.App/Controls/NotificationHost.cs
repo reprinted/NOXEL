@@ -77,6 +77,10 @@ public sealed class NotificationHost : StackPanel
         public Border Root { get; }
         public bool Closing { get; private set; }
         private readonly Border? _bar;
+        private readonly CompositionRoundedRectangleGeometry? _barGeo;
+        private readonly CompositionColorBrush? _barBrush;
+        private static global::Windows.UI.Color AccentColor() =>
+            Res("NoxelAccent") is SolidColorBrush b ? b.Color : global::Windows.UI.Color.FromArgb(255, 0x9B, 0x7B, 0xFF);
         private readonly TimeSpan _life;
         private DispatcherQueueTimer? _timer;
         private readonly Stopwatch _elapsed = new();
@@ -157,11 +161,21 @@ public sealed class NotificationHost : StackPanel
             layout.Children.Add(body);
             if (_life > TimeSpan.Zero)
             {
-                _bar = new Border
-                {
-                    Height = 2.5, CornerRadius = new CornerRadius(1.25), Background = (Brush)Res("NoxelAccent"), Opacity = 0.85,
-                    VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(2, 0, 2, -8),
-                };
+                // The bar is a rounded shape on the compositor whose length shrinks, so both ends stay round for the
+                // whole countdown (scaling a rounded Border would squash its ends flat).
+                _bar = new Border { Height = 4, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(2, 0, 2, -8) };
+                var comp = ElementCompositionPreview.GetElementVisual(_bar).Compositor;
+                _barGeo = comp.CreateRoundedRectangleGeometry();
+                _barGeo.CornerRadius = new Vector2(2f, 2f);
+                _barGeo.Size = new Vector2(0, 4);
+                _barBrush = comp.CreateColorBrush(AccentColor());
+                var shape = comp.CreateSpriteShape(_barGeo);
+                shape.FillBrush = _barBrush;
+                var sv = comp.CreateShapeVisual();
+                sv.Shapes.Add(shape);
+                sv.Opacity = 0.85f;
+                sv.RelativeSizeAdjustment = Vector2.One;
+                ElementCompositionPreview.SetElementChildVisual(_bar, sv);
                 layout.Children.Add(_bar);
             }
 
@@ -187,7 +201,7 @@ public sealed class NotificationHost : StackPanel
                 icon.Background = (Brush)Res("NoxelGlassFillSubtle");
                 glyphIcon.Foreground = (Brush)Res(colorKey);
                 titleBlock.Foreground = (Brush)Res("NoxelTextPrimary");
-                if (_bar is not null) _bar.Background = (Brush)Res("NoxelAccent");
+                if (_barBrush is not null) _barBrush.Color = AccentColor();
             }
             void OnSystemThemeChanged() => Root.DispatcherQueue.TryEnqueue(() => { if (Root.IsLoaded) RefreshBrushes(); });
             Root.ActualThemeChanged += (_, _) => RefreshBrushes();
@@ -270,26 +284,33 @@ public sealed class NotificationHost : StackPanel
         {
             if (_bar is null) return;
             if (!Motion.Enabled) { _bar.Visibility = Visibility.Collapsed; return; }
-            var v = ElementCompositionPreview.GetElementVisual(_bar);
-            v.CenterPoint = Vector3.Zero;
-            var c = v.Compositor;
+            if (_barGeo is null) return;
+            float width = (float)_bar.ActualWidth;
+            if (width <= 0)
+            {
+                // Not laid out yet: start as soon as the bar has its width.
+                void Sized(object sender, SizeChangedEventArgs e) { _bar.SizeChanged -= Sized; StartBar(from, duration); }
+                _bar.SizeChanged += Sized;
+                return;
+            }
+            var c = _barGeo.Compositor;
             var a = c.CreateScalarKeyFrameAnimation();
-            a.InsertKeyFrame(0f, from);
+            a.InsertKeyFrame(0f, from * width);
             a.InsertKeyFrame(1f, 0f, c.CreateLinearEasingFunction());
             a.Duration = duration;
-            v.StartAnimation("Scale.X", a);
+            _barGeo.StartAnimation("Size.X", a);
         }
 
         private void PauseBar()
         {
             if (_bar is null) return;
-            ElementCompositionPreview.GetElementVisual(_bar).TryGetAnimationController("Scale.X")?.Pause();
+            _barGeo?.TryGetAnimationController("Size.X")?.Pause();
         }
 
         private void ResumeBar()
         {
             if (_bar is null) return;
-            ElementCompositionPreview.GetElementVisual(_bar).TryGetAnimationController("Scale.X")?.Resume();
+            _barGeo?.TryGetAnimationController("Size.X")?.Resume();
         }
 
         public void Close()

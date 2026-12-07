@@ -41,11 +41,12 @@ Switch resolution and refresh rate, toggle between native and stretched modes, a
 | Monitor Control | Specifications read from each monitor's EDID, main display, HDR on/off, drag-to-arrange, hardware brightness and contrast over DDC/CI, enable or disable a monitor's device and disconnect or reconnect a display. Asks first, undoes itself after 15 s unless you keep the change, and never removes your last screen. |
 | Presets | Display mode + colors in one profile, per monitor, with favorites, hotkeys, import/export and protected built-ins. |
 | Safety and recovery | Emergency reset (Ctrl+Alt+Shift+R, also when NOXEL hangs, or a desktop shortcut) restores colors and every display's saved mode. Safe mode after repeated crashes, change history with Revert, validated backup and restore, Gaming Safety Mode (on by default) and portable mode. |
+| Settings | Grouped settings with a search box (Ctrl+F). Links to the official [Telegram channel](https://t.me/noxelhome) for development news; the Dashboard card can be closed. |
 | Shell | Global hotkeys (`RegisterHotKey`, no keyboard hooks), tray menu, compact always-on-top view, single instance, optional start with Windows. |
 | Updates | Checks [NOXEL-Releases](https://github.com/reprinted/NOXEL-Releases) at start and daily (notify only by default). Installs only after size, SHA-256 and version checks, never during a pending display change. |
 
 Privacy: no telemetry or accounts. Administrator approval is asked for only when you enable or disable a monitor
-device in Monitor Control. The only network access is the update check (can be set to manual). Settings and presets are JSON files in `%LOCALAPPDATA%\NOXEL`.
+device in Monitor Control. The only network access is the update check (can be set to manual); the Telegram links just open your browser when clicked. Settings and presets are JSON files in `%LOCALAPPDATA%\NOXEL`.
 
 ## Compatibility
 

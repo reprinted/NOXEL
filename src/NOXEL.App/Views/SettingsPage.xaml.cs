@@ -40,6 +40,7 @@ public sealed partial class SettingsPage : Page
             ConfigHistory.Shared.Changed += OnHistoryChanged;
             _c.SafetyChanged += LoadSafety;
             Load();
+            ApplySearch(SearchBox.Text);
         };
         Unloaded += (_, _) =>
         {
@@ -62,6 +63,8 @@ public sealed partial class SettingsPage : Page
             GlassSlider.Value = S.GlassIntensity;
             MaterialBox.SelectedIndex = S.WindowMaterial == WindowMaterial.Translucent ? 1 : 0;
             AnimationsSwitch.IsOn = S.AnimationsEnabled;
+            CommunityCardSwitch.IsOn = !S.CommunityCardDismissed;
+            TelegramRow.Icon ??= CommunityLink.Icon(18);
             MotionBlurSwitch.IsOn = S.MotionBlur;
             SmoothScrollSwitch.IsOn = S.SmoothScrolling;
             RespectSystemSwitch.IsOn = S.RespectSystemReducedMotion;
@@ -92,6 +95,7 @@ public sealed partial class SettingsPage : Page
             RefreshHotkeyErrors();
             RefreshDisplay();
             ConfirmSlider.Value = S.ConfirmSeconds;
+            ShowConfirmSeconds(S.ConfirmSeconds);
             LoggingSwitch.IsOn = S.DiagnosticLogging;
             UpdateModeBox.SelectedIndex = (int)S.UpdateMode;
             RefreshUpdates();
@@ -189,17 +193,17 @@ public sealed partial class SettingsPage : Page
         MaterialBox.IsEnabled = S.TransparencyEnabled;
         AnimationsSwitch.IsEnabled = !S.ReducedMotion;
         MotionBlurSwitch.IsEnabled = anim;
-        MotionBlurNote.Text = anim
+        MotionBlurRow.Description = anim
             ? "A short fading motion trail behind pages as they slide in, drawn by the Windows compositor. Never used while scrolling or on dialogs."
             : "Needs animations. It turns back on by itself when animations are allowed again.";
         bool smoothOk = ThemeService.SmoothScrollingAllowed(S);
         SmoothScrollSwitch.IsEnabled = smoothOk;
-        SmoothScrollNote.Text = smoothOk
+        SmoothScrollRow.Description = smoothOk
             ? "Use fluid scrolling and gentle momentum throughout NOXEL."
             : "Unavailable while reduced motion applies; scrolling stays standard. Touchpad and keyboard scrolling always work.";
         IntroSwitch.IsEnabled = !S.ReducedMotion;
-        IntroStatus.Text = ThemeService.IntroStatus(S);
-        SystemMotionNote.Text = systemOff
+        IntroRow.Description = ThemeService.IntroStatus(S);
+        SystemMotionRow.Description = systemOff
             ? (S.RespectSystemReducedMotion
                 ? "On: Windows \"Animation effects\" is off on this PC, so NOXEL plays no intro, animations or smooth scrolling."
                 : "Off (default): NOXEL uses its own settings above. Windows \"Animation effects\" is off on this PC; turn this on to follow it.")
@@ -271,7 +275,7 @@ public sealed partial class SettingsPage : Page
             var box = new HotkeyRecorder { HorizontalAlignment = HorizontalAlignment.Stretch };
             var a = action;
             box.Validator = g => _c.Hotkeys.FindConflict(g, a);
-            var sw = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+            var sw = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, Width = 52, Margin = new Thickness(0, 0, -12, 0), VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(sw, "Enable " + HotkeyDefaults.Describe(action));
             AutomationProperties.SetName(box, HotkeyDefaults.Describe(action) + " shortcut");
             var err = new TextBlock { Style = (Style)Application.Current.Resources["FaintText"], Visibility = Visibility.Collapsed };
@@ -344,7 +348,7 @@ public sealed partial class SettingsPage : Page
             var tm = _c.ToggleMonitor;
             var n = tm is null ? null : _c.NativeFor(tm);
             var st = tm is null ? null : _c.StretchedFor(tm);
-            NativeStretchedSummary.Text = $"Native: {(n is { } nn ? nn.ToString() : "unknown")} · Stretched: {(st is { } ss ? ss.ToString() : "not set")}";
+            NativeRow.Description = $"Native: {(n is { } nn ? nn.ToString() : "unknown")} · Stretched: {(st is { } ss ? ss.ToString() : "not set")}";
         }
         finally { _updating = was; }
     }
@@ -362,8 +366,12 @@ public sealed partial class SettingsPage : Page
     {
         if (_updating) return;
         S.ConfirmSeconds = (int)e.NewValue;
+        ShowConfirmSeconds(S.ConfirmSeconds);
         Save();
     }
+
+    private void ShowConfirmSeconds(int s) =>
+        ConfirmRow.Description = $"An unconfirmed display change reverts after {s} seconds.";
 
     private void OnForgetModes(object sender, RoutedEventArgs e)
     {
@@ -441,6 +449,18 @@ public sealed partial class SettingsPage : Page
 
     private void OnOpenLicense(object sender, RoutedEventArgs e) => OpenTextFile("LICENSE.txt");
     private void OnOpenNotices(object sender, RoutedEventArgs e) => OpenTextFile("THIRD-PARTY-NOTICES.txt");
+    private void OnOpenTelegram(object sender, RoutedEventArgs e) => CommunityLink.OpenTelegram();
+
+    private async void OnOpenReleases(object sender, RoutedEventArgs e) =>
+        await global::Windows.System.Launcher.LaunchUriAsync(new Uri(Noxel.Core.Updates.UpdateSource.ReleasesPage));
+
+    private void OnCommunityCardToggled(object sender, RoutedEventArgs e)
+    {
+        if (_updating) return;
+        S.CommunityCardDismissed = !CommunityCardSwitch.IsOn;
+        Save();
+    }
+
     private async void OnOpenSource(object sender, RoutedEventArgs e) =>
         await global::Windows.System.Launcher.LaunchUriAsync(new Uri($"https://github.com/reprinted/NOXEL/tree/v{UpdateService.CurrentVersion()}"));
 

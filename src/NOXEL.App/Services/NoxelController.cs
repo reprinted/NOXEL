@@ -70,6 +70,9 @@ public sealed class NoxelController
     {
         if (Settings.GamingSafetyMode == on) return;
         Settings.GamingSafetyMode = on;
+        // The sliders show what is really applied: values Gaming Safety Mode doesn't allow come down to the limit
+        // (saturation 200 %, Dark Boost and Highlights 0) instead of showing a number that isn't on screen.
+        if (on) Settings.WorkingColor = WithoutBlocked(Settings.WorkingColor);
         if (on && Settings.ColorEnabled && ColorBlockedReason is not null) { Settings.ColorEnabled = false; LookOff(); UpdateTray(); ColorChanged?.Invoke(); }
         // Sensitive features (LUT Approximation) follow the mode; standard color effects stay as they are.
         else if (Settings.ColorEnabled) ApplyColorInternal(report: false);
@@ -77,6 +80,22 @@ public sealed class NoxelController
         Raise("Gaming Safety Mode", on ? "On. Potentially sensitive features stay off." : "Off. Potentially sensitive features can be turned on (each asks first).", NoticeKind.Info);
         SaveSoon();
         SafetyChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// The look with every slider value that is blocked right now (Gaming Safety Mode) brought to its limit. Values that
+    /// only wait for an acknowledgment are kept: the warning asks for them when they are used. Curves are kept as they
+    /// are; their editor shows that they are off.
+    /// </summary>
+    private ColorSettings WithoutBlocked(ColorSettings s)
+    {
+        bool Blocked(string id) => Safety.WhyBlocked(id) is not null;
+        return s with
+        {
+            Saturation = Blocked(Noxel.Core.Safety.SafetyRegistry.ExtendedSaturation) ? Math.Min(s.Saturation, ColorSettings.StandardSaturationMax) : s.Saturation,
+            DarkBoost = Blocked(Noxel.Core.Safety.SafetyRegistry.DarkBoost) ? 0 : s.DarkBoost,
+            Highlights = Blocked(Noxel.Core.Safety.SafetyRegistry.Highlights) ? 0 : s.Highlights,
+        };
     }
 
     /// <summary>An acknowledgment was given (or the safety state changed outside this class).</summary>
@@ -296,7 +315,7 @@ public sealed class NoxelController
         if (on == Settings.ColorEnabled && (on == Color.IsActive)) return Color.LastResult;
         if (on && ColorBlockedReason is { } blocked)
         {
-            Raise("Color effects", blocked, NoticeKind.Info);
+            RaiseBlocked(Noxel.Core.Safety.SafetyRegistry.ColorEffects, blocked);
             ColorChanged?.Invoke();   // switches showing "on" go back to off
             return null;
         }
@@ -676,6 +695,8 @@ public sealed class NoxelController
         ColorApplyResult? colorResult = null;
         if (p.Color is { } c)
         {
+            // Under Gaming Safety Mode the sliders show what is applied (the preset file itself is unchanged).
+            c = WithoutBlocked(c);
             Settings.WorkingColor = c;
             Settings.WorkingLut = p.Lut;
             // Gaming Safety Mode: the preset's colors are loaded but stay off.
@@ -906,6 +927,22 @@ public sealed class NoxelController
     }
 
     // ======================= Notices & persistence =======================
+
+    /// <summary>
+    /// A feature was blocked (Gaming Safety Mode or a game's rules): a warning that says where to turn it on. Shown on
+    /// every attempt; repeated attempts replace the same card instead of stacking, and it stays up like other warnings.
+    /// </summary>
+    private readonly Dictionary<string, long> _blockedShownAt = new();
+
+    public void RaiseBlocked(string featureId, string why)
+    {
+        // A slider drag hits the limit many times a second: the card is still up, so don't rebuild it on every tick.
+        var now = Environment.TickCount64;
+        if (_blockedShownAt.TryGetValue(featureId, out var at) && now - at < 2000) return;
+        _blockedShownAt[featureId] = now;
+        var name = Noxel.Core.Safety.SafetyRegistry.Find(featureId)?.Name ?? "This feature";
+        RaiseNotice(new Notice($"{name} is blocked", why, NoticeKind.Warning) { Key = "safety-blocked:" + featureId });
+    }
 
     public void Raise(string title, string message, NoticeKind kind, bool fromHotkey = false, bool quietWhenHidden = false)
     {
