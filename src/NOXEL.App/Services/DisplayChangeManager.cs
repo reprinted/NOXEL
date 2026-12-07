@@ -24,16 +24,40 @@ public sealed class PendingDisplayChange
     public int SecondsLeft { get; set; }
     public string? Note { get; init; }
     /// <summary>
-    /// Set by an in-window prompt: when the countdown runs out, the prompt closes first and then reverts. Changing the
-    /// mode while a ContentDialog is open and hiding it afterwards crashed WinUI (0xC000027B). If the prompt hasn't
-    /// resolved it two seconds later, the countdown reverts anyway.
+    /// Set by an in-window prompt (a ContentDialog in NOXEL's window). Changing the mode back while it was open and
+    /// hiding it afterwards crashed WinUI (0xC000027B), so every revert closes it first: see <see cref="ClosePromptAsync"/>.
     /// </summary>
     public bool PromptClosesFirst { get; set; }
-    /// <summary>Asks the in-window prompt to close (emergency reset). Raised from any thread.</summary>
+    /// <summary>Asks the in-window prompt to close. Raised from any thread.</summary>
     public event Action? CloseRequested;
-    internal void RequestClose() => CloseRequested?.Invoke();
     /// <summary>Completed by the in-window prompt once it has closed.</summary>
     public TaskCompletionSource PromptClosed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>The longest a revert waits for the prompt. Getting the old mode back matters more than the crash risk.</summary>
+    internal static readonly TimeSpan PromptCloseWait = TimeSpan.FromMilliseconds(1500);
+
+    private bool NeedsPromptClosed => PromptClosesFirst && !PromptClosed.Task.IsCompleted;
+
+    private void RequestClose()
+    {
+        try { CloseRequested?.Invoke(); }
+        catch (Exception ex) { Log.Error("Closing the display prompt", ex); }   // never blocks the revert
+    }
+
+    /// <summary>On the UI thread: closes the prompt and waits for it (at most <see cref="PromptCloseWait"/>). Never throws.</summary>
+    internal async Task ClosePromptAsync()
+    {
+        if (!NeedsPromptClosed) return;
+        RequestClose();
+        await Task.WhenAny(PromptClosed.Task, Task.Delay(PromptCloseWait));
+    }
+
+    /// <summary>Off the UI thread (emergency reset): the same, blocking. Never throws.</summary>
+    internal void ClosePromptBlocking()
+    {
+        if (!NeedsPromptClosed) return;
+        RequestClose();
+        try { PromptClosed.Task.Wait(PromptCloseWait); } catch { }
+    }
     internal TaskCompletionSource<ChangeDecision> Decision { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public event Action? Tick;
     internal void RaiseTick() => Tick?.Invoke();
@@ -62,7 +86,11 @@ public sealed class DisplayChangeManager
     private readonly DispatcherQueue _ui;
     private DispatcherQueueTimer? _timer;
 
-    public PendingDisplayChange? Pending { get; private set; }
+    private PendingDisplayChange? _pending;
+    /// <summary>The unconfirmed change. Resolving claims it atomically (<see cref="Take"/>), so a timeout, a button and an
+    /// emergency reset arriving together restore and record it only once.</summary>
+    public PendingDisplayChange? Pending { get => Volatile.Read(ref _pending); private set => Volatile.Write(ref _pending, value); }
+    private PendingDisplayChange? Take() => Interlocked.Exchange(ref _pending, null);
     public event Action<PendingDisplayChange>? PendingStarted;
     public event Action<PendingDisplayChange, ChangeDecision>? PendingEnded;
 
@@ -181,11 +209,11 @@ public sealed class DisplayChangeManager
     }
 
     /// <summary>Completes the pending change. Keep persists it; Revert/Timeout restore the captured mode.</summary>
-    public Task ResolveAsync(ChangeDecision decision)
+    /// <param name="closePrompt">False only on exit: the window is going away and the restore must run before this returns.</param>
+    public async Task ResolveAsync(ChangeDecision decision, bool closePrompt = true)
     {
-        var p = Pending;
-        if (p is null) return Task.CompletedTask;
-        Pending = null;
+        var p = Take();
+        if (p is null) return;
         _timer?.Stop();
         if (decision == ChangeDecision.Keep && File.Exists(WatchdogRevertedPath))
         {
@@ -214,6 +242,7 @@ public sealed class DisplayChangeManager
         }
         else
         {
+            if (closePrompt) await p.ClosePromptAsync();
             var r = _display.Restore(p.Monitor.DeviceName, p.Previous);
             if (!r.Success) Log.Error("Revert failed: " + r.Message);
             RestoreLayout(p);
@@ -231,7 +260,6 @@ public sealed class DisplayChangeManager
         });
         PendingEnded?.Invoke(p, decision);
         p.Decision.TrySetResult(decision);
-        return Task.CompletedTask;
     }
 
     private static void RestoreLayout(PendingDisplayChange p)
@@ -257,16 +285,11 @@ public sealed class DisplayChangeManager
     /// </summary>
     public bool EmergencyRevert()
     {
-        var p = Pending;
+        var p = Take();
         if (p is null) return false;
-        Pending = null;
-        // Close an in-window prompt before the mode changes back (see PromptClosesFirst). If the UI doesn't respond
-        // within 1.5 s, restore anyway: getting the old mode back matters more.
-        if (p.PromptClosesFirst && !_ui.HasThreadAccess)
-        {
-            p.RequestClose();
-            p.PromptClosed.Task.Wait(TimeSpan.FromMilliseconds(1500));
-        }
+        // Close an in-window prompt first (bounded wait; see PromptClosesFirst). On the UI thread it can't close while
+        // we block it, so the restore goes ahead directly.
+        if (!_ui.HasThreadAccess) p.ClosePromptBlocking();
         var r = _display.Restore(p.Monitor.DeviceName, p.Previous);
         if (!r.Success) Log.Error("Emergency revert failed: " + r.Message);
         RestoreLayout(p);
@@ -394,7 +417,7 @@ public sealed class DisplayChangeManager
             if (p is null) { t.Stop(); return; }
             p.SecondsLeft--;
             p.RaiseTick();
-            if (p.SecondsLeft <= 0 && !(p.PromptClosesFirst && p.SecondsLeft > -2)) _ = ResolveAsync(ChangeDecision.Timeout);
+            if (p.SecondsLeft <= 0) _ = ResolveAsync(ChangeDecision.Timeout);
         };
         return t;
     }
@@ -402,7 +425,7 @@ public sealed class DisplayChangeManager
     /// <summary>On exit: an unconfirmed change is reverted.</summary>
     public void RevertPendingOnExit()
     {
-        if (Pending is not null) ResolveAsync(ChangeDecision.Revert);
+        if (Pending is not null) _ = ResolveAsync(ChangeDecision.Revert, closePrompt: false);   // completes synchronously
     }
 
     private void TrySave() { try { _settings.Save(); } catch { } }

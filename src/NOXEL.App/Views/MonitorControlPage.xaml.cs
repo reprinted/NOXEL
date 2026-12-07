@@ -205,7 +205,7 @@ public sealed partial class MonitorControlPage : Page
             panel.Children.Add(link);
         }
         panel.Children.Add(new TextBlock { Style = (Style)res["FaintText"], TextWrapping = TextWrapping.Wrap,
-            Text = "Changes the monitor itself, like its buttons: the monitor keeps the value. It isn't a color effect, so it doesn't show in screenshots or recordings." });
+            Text = "Changes the monitor itself, like its buttons: the monitor keeps the value. It isn't a color effect, so it doesn't show in screenshots or recordings. The numbers are what the monitor reports when this page opens; some monitors always report the same value." });
     }
 
     private FrameworkElement HardwareSlider(MonitorInfo d, string label, byte code, DdcValue value, bool linkable, string? sensitive = null)

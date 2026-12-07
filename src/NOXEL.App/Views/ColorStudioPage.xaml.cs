@@ -247,7 +247,7 @@ public sealed partial class ColorStudioPage : Page
                 row.Reason.Visibility = reason.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
             LookName.Text = _c.ActivePresetLabel;
-            LookSummary.Text = s.Summary();
+            LookSummary.Text = SummaryWithLut(s);
             AppliedText.Text = _c.ColorEnabled ? "Applied to all displays" : _c.ColorBlockedReason is not null ? "Off: Gaming Safety Mode" : "Effects are off";
             ApplyButton.Visibility = App.Settings.LivePreview && _c.ColorEnabled ? Visibility.Collapsed : Visibility.Visible;
             ApplyButton.Content = _c.ColorEnabled ? "Apply changes" : "Apply look";
@@ -340,7 +340,7 @@ public sealed partial class ColorStudioPage : Page
         finally { _updating = false; }
         _pending = With(_pending, row.Control, v);
         _dirty = true;
-        LookSummary.Text = _pending.Summary();
+        LookSummary.Text = SummaryWithLut(_pending);
         if (App.Settings.LivePreview || !_c.ColorEnabled) ScheduleFlush();
     }
 

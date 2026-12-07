@@ -98,7 +98,17 @@ public sealed partial class ColorStudioPage
     {
         if (_lutDraft is null || _c.Lut.Selection?.Id == _lutDraft.Id) _lutDraft = _c.Lut.Selection ?? _lutDraft;
         RefreshLut();
+        LookSummary.Text = SummaryWithLut(_pending);
     });
+
+    /// <summary>The look's summary line, naming the LUT while one is applied (the sliders alone said "Neutral").</summary>
+    private string SummaryWithLut(Noxel.Core.Color.ColorSettings s)
+    {
+        var text = s.Summary();
+        if (_c.Lut is not { Active: true, Selection: { } lut }) return text;
+        var name = $"LUT {lut.Name}";
+        return text == "Neutral" ? name : $"{text} · {name}";
+    }
 
     private async void OnLutImport(object sender, RoutedEventArgs e)
     {

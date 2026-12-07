@@ -259,8 +259,9 @@ public partial class App : Application
         var (content, setSeconds) = Dialogs.CountdownContent(ConfirmDisplayWindow.DescribeChange(p));
         setSeconds(p.SecondsLeft);
         var d = Dialogs.Create(main.Content.XamlRoot, ((FrameworkElement)main.Content).ActualTheme, "Keep these display settings?", content, "Keep", "Revert");
-        // Time's up: close the dialog first, then revert (see PendingDisplayChange.PromptClosesFirst).
-        void Tick() => _ui.TryEnqueue(() => { setSeconds(p.SecondsLeft); if (p.SecondsLeft <= 0) d.Hide(); });
+        // Every revert (timeout, emergency reset, a new mode from a hotkey) asks this dialog to close before the mode
+        // changes back (see PendingDisplayChange.PromptClosesFirst).
+        void Tick() => _ui.TryEnqueue(() => setSeconds(p.SecondsLeft));
         void Ended(PendingDisplayChange ended, ChangeDecision _) { if (ReferenceEquals(ended, p)) _ui.TryEnqueue(() => d.Hide()); }
         void Close() => _ui.TryEnqueue(() => d.Hide());
         p.PromptClosesFirst = true;
@@ -272,10 +273,9 @@ public partial class App : Application
         p.CloseRequested -= Close;
         p.Tick -= Tick;
         Controller.Changes.PendingEnded -= Ended;
-        // Closed by the countdown or by a button: anything but Keep goes back.
+        // Closed by a button (a revert already resolved it): anything but Keep goes back.
         if (ReferenceEquals(Controller.Changes.Pending, p))
-            await Controller.Changes.ResolveAsync(p.SecondsLeft <= 0 ? ChangeDecision.Timeout
-                : answer == ContentDialogResult.Primary ? ChangeDecision.Keep : ChangeDecision.Revert);
+            await Controller.Changes.ResolveAsync(answer == ContentDialogResult.Primary ? ChangeDecision.Keep : ChangeDecision.Revert);
     }
 
     // ------------------------------------------------------------ exit
