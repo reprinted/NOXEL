@@ -8,7 +8,7 @@ Switch resolution and refresh rate, toggle between native and stretched modes, a
 
 **[Download the Windows installer (recommended)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL-Setup.exe)** · [Portable NOXEL.exe (no installation)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL.exe) · [Release notes and checksums](https://github.com/reprinted/NOXEL-Releases/releases/latest)
 
-**Latest stable release: [v1.1.0](https://github.com/reprinted/NOXEL-Releases/releases/tag/v1.1.0)** · [Telegram development updates](https://t.me/noxelhome)
+**Latest stable release: [v1.1.1](https://github.com/reprinted/NOXEL-Releases/releases/tag/v1.1.1)** · [Telegram development updates](https://t.me/noxelhome)
 
 ## App preview
 
