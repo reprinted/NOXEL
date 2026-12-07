@@ -54,7 +54,7 @@ device in Monitor Control. The only network access is the update check (can be s
 |---|---|
 | Windows 11 23H2, NVIDIA RTX 4060 Ti | Tested (all features) |
 | Windows 10 1809+ and other Windows 11 builds | Supported target, not tested |
-| AMD GPUs | Tested on AMD hardware (specific models and feature coverage not yet documented). Display switching and Windows color controls use vendor-independent APIs; NVIDIA digital vibrance is unavailable. |
+| AMD GPUs | Not validated on AMD GPUs. Display switching and Windows color controls use vendor-independent APIs; NVIDIA digital vibrance is unavailable. |
 | Intel GPUs | Supported target, not yet tested. Display switching and Windows color controls use vendor-independent APIs; NVIDIA digital vibrance is unavailable. |
 | 125–200 % display scaling, touch, clean VM | Not tested |
 
