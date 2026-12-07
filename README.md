@@ -6,7 +6,7 @@
 
 Switch resolution and refresh rate, toggle between native and stretched modes, and save display and color settings together in presets you can apply with hotkeys.
 
-**[Download the Windows installer](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL-Setup.exe)** · [Portable version](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL.exe) · [Release notes and checksums](https://github.com/reprinted/NOXEL-Releases/releases/latest)
+**[Download the Windows installer (recommended)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL-Setup.exe)** · [Portable NOXEL.exe (no installation)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL.exe) · [Release notes and checksums](https://github.com/reprinted/NOXEL-Releases/releases/latest)
 
 ## App preview
 
