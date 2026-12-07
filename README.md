@@ -8,11 +8,13 @@ Switch resolution and refresh rate, toggle between native and stretched modes, a
 
 **[Download the Windows installer (recommended)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL-Setup.exe)** · [Portable NOXEL.exe (no installation)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL.exe) · [Release notes and checksums](https://github.com/reprinted/NOXEL-Releases/releases/latest)
 
+**Latest stable release: [v1.1.0](https://github.com/reprinted/NOXEL-Releases/releases/tag/v1.1.0)** · [Telegram development updates](https://t.me/noxelhome)
+
 ## App preview
 
 ![NOXEL Dashboard showing the active display mode, color profile, presets, and quick actions](docs/screenshots/noxel-dashboard.png)
 
-*NOXEL v1.0.3 on Windows 11.*
+*Earlier NOXEL v1.0.3 interface on Windows 11; some visuals have changed in v1.1.0.*
 
 <details>
 <summary>See Display, Color Studio, and Presets</summary>
@@ -52,11 +54,11 @@ device in Monitor Control. The only network access is the update check (can be s
 
 | | Status |
 |---|---|
-| Windows 11 23H2, NVIDIA RTX 4060 Ti | Tested (all features) |
+| Windows 11 23H2, NVIDIA RTX 4060 Ti | Tested on this configuration; see testing and known limitations |
 | Windows 10 1809+ and other Windows 11 builds | Supported target, not tested |
 | AMD GPUs | Not validated on AMD GPUs. Display switching and Windows color controls use vendor-independent APIs; NVIDIA digital vibrance is unavailable. |
 | Intel GPUs | Supported target, not yet tested. Display switching and Windows color controls use vendor-independent APIs; NVIDIA digital vibrance is unavailable. |
-| 125–200 % display scaling, touch, clean VM | Not tested |
+| 125–200 % display scaling, high contrast, touch, clean VM | Not tested |
 
 Details: [docs/GPU-COMPATIBILITY-AUDIT.md](docs/GPU-COMPATIBILITY-AUDIT.md) and [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
 
