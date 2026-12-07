@@ -46,7 +46,9 @@ These are limits of Windows and graphics drivers, not bugs NOXEL hides. Each one
 * **Monitor Control** (enable/disable, disconnect, main display, arrangement, HDR on/off) always asks first, can be
   undone with a countdown and never removes your last screen. It has been tested on NVIDIA only.
 * **Hardware brightness and contrast (DDC/CI)** depend on the monitor: many monitors, TVs and laptop panels don't
-  support DDC/CI or have it turned off in their own menu. NOXEL only writes brightness and contrast.
+  support DDC/CI or have it turned off in their own menu. NOXEL only writes brightness and contrast. Some monitors
+  apply a new value but always report the same one when read (one test monitor always reports 100), so after a
+  restart the slider can show a different level from the screen. Moving the slider sets the real level again.
 * **Hotkey and preset mode changes** apply without a prompt only for modes you already confirmed once with *Keep*;
   other modes bring up the confirmation window, also from games.
 * **Monitor identity.** On PCs where Windows returns no monitor device path (including the development PC), NOXEL
