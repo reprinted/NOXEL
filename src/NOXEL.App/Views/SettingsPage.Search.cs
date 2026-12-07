@@ -23,11 +23,21 @@ public sealed partial class SettingsPage
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ApplySearch(sender.Text);
 
-    private void OnSearchKeyDown(object sender, KeyRoutedEventArgs e)
+    /// <summary>
+    /// Esc clears the search. A keyboard accelerator scoped to the box, because the AutoSuggestBox's inner TextBox
+    /// consumes Esc before any KeyDown handler on the box sees it.
+    /// </summary>
+    private void WireSearchEscape()
     {
-        if (e.Key != global::Windows.System.VirtualKey.Escape || SearchBox.Text.Length == 0) return;
-        SearchBox.Text = "";
-        e.Handled = true;
+        var esc = new KeyboardAccelerator { Key = global::Windows.System.VirtualKey.Escape, ScopeOwner = SearchBox };
+        esc.Invoked += (_, a) =>
+        {
+            if (SearchBox.Text.Length == 0) return;   // nothing to clear: let Esc do whatever else it does
+            SearchBox.Text = "";
+            a.Handled = true;
+        };
+        SearchBox.KeyboardAccelerators.Add(esc);
+        SearchBox.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
 
     private void OnFindAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

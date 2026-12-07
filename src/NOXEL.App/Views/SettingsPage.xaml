@@ -31,7 +31,7 @@
                     <TextBlock Text="Everything is stored locally in %LOCALAPPDATA%\NOXEL. The only network use is the update check." Style="{StaticResource PageSubtitle}" />
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Find a setting" MaxWidth="440" HorizontalAlignment="Left" MinWidth="280"
-                                QueryIcon="Find" TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown"
+                                QueryIcon="Find" TextChanged="OnSearchChanged"
                                 AutomationProperties.Name="Find a setting" ToolTipService.ToolTip="Find a setting (Ctrl+F)" />
                 <TextBlock x:Name="NoResults" Style="{StaticResource MutedText}" Visibility="Collapsed" />
             </StackPanel>
@@ -197,7 +197,7 @@
                         <ctl:SettingRow Title="How NOXEL works with games" Glyph="&#xEA18;" Keywords="injection memory anti-cheat safe"
                                         Description="NOXEL never injects code into other programs, never reads or changes game memory and never interferes with anti-cheat; features that would need that aren't built. Features that change what you see in games are marked, and none is ever described as guaranteed anti-cheat safe. Check your game's rules." />
                         <ctl:SettingRow Title="Display latency" Glyph="&#xE945;" Keywords="input lag latency frame delay performance"
-                                        Description="Saturation, brightness, contrast, temperature and LUT Approximation use Windows' full-screen color filter, which can add about one frame of display latency in games (frame rate is unaffected). Gamma, RGB curves, Dark Boost and Highlights use the gamma ramp, which measured no added latency. For the lowest latency, leave the filter-based controls at their defaults." />
+                                        Description="Saturation, brightness, contrast, temperature and LUT Approximation use Windows' full-screen color filter, which added about one frame of display latency in games in our tests (presentation latency on one test PC, not input latency; frame rate unaffected). Gamma, RGB curves, Dark Boost and Highlights use the gamma ramp, which showed no measurable added latency in the same tests. Digital vibrance wasn't measured. For the lowest latency, leave the filter-based controls at their defaults." />
                         <ctl:SettingRow Title="Potentially sensitive features" Glyph="&#xE7BA;" Keywords="acknowledgment warnings extended saturation dark boost highlights curves sharpness lut">
                             <Button x:Name="ResetAcksButton" Content="Reset acknowledgments" Click="OnResetAcks" />
                             <ctl:SettingRow.Below>
@@ -366,7 +366,7 @@
                         <ctl:SettingRow Title="Privacy" Glyph="&#xE72E;" Keywords="privacy telemetry network tracking data"
                                         Description="No telemetry, accounts or administrator rights. The only network access is the update check (can be set to manual). Community links only open your browser when you click them. NOXEL never reads or injects into game processes, installs drivers or hooks, or captures the screen." />
                         <ctl:SettingRow Title="License" Glyph="&#xE7C3;" Keywords="gpl license warranty copyright third-party notices nvidia fonts"
-                                        Description="Free software under the GNU General Public License, version 3 only, with ABSOLUTELY NO WARRANTY. Copyright © 2026 reprinted. Includes Microsoft .NET, the Windows App SDK (WinUI 3), the WebView2 loader and the Inter and Rajdhani fonts (SIL OFL 1.1). NVIDIA is a trademark of NVIDIA Corporation; NOXEL uses the driver's public NVAPI interface and is not affiliated with NVIDIA.">
+                                        Description="Free software under the GNU General Public License, version 3 only, with ABSOLUTELY NO WARRANTY. Copyright © 2026 reprinted. Includes Microsoft .NET, the Windows App SDK (WinUI 3), the WebView2 loader and the Inter and Rajdhani fonts (SIL OFL 1.1). NVIDIA is a trademark of NVIDIA Corporation; NOXEL uses the driver's public NVAPI interface and is not affiliated with NVIDIA. Telegram is a trademark of its owner; NOXEL's channel is run by NOXEL and is not affiliated with or endorsed by Telegram.">
                             <ctl:SettingRow.Below>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button Content="License (GPL v3)" Click="OnOpenLicense" />

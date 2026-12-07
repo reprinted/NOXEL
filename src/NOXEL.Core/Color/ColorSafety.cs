@@ -46,6 +46,18 @@ public static class ColorSafety
         _ => null,
     };
 
+    /// <summary>
+    /// The saved look when Gaming Safety Mode is turned on: slider values that are blocked come to their limit, so the
+    /// sliders show what is really applied. Curves are kept (their editor shows they are off; <see cref="Restrict"/>
+    /// keeps them off the screen). Turning the mode off again never brings the old values back.
+    /// </summary>
+    public static ColorSettings WithoutBlocked(ColorSettings s, Func<string, bool> blocked) => s with
+    {
+        Saturation = blocked(SafetyRegistry.ExtendedSaturation) ? Math.Min(s.Saturation, ColorSettings.StandardSaturationMax) : s.Saturation,
+        DarkBoost = blocked(SafetyRegistry.DarkBoost) ? 0 : s.DarkBoost,
+        Highlights = blocked(SafetyRegistry.Highlights) ? 0 : s.Highlights,
+    };
+
     /// <summary>The look as it may be applied: every Sensitive part that isn't allowed is made neutral.</summary>
     public static ColorSettings Restrict(ColorSettings s, Func<string, bool> allowed) => s with
     {

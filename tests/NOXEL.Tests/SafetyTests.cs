@@ -107,3 +107,40 @@ public class SafetyTests
         Assert.True(v1.NeedsAcknowledgment("a"));
     }
 }
+
+/// <summary>RC2 review: every path that applies a look goes through Restrict; enabling the mode clamps the saved look.</summary>
+public class ColorSafetyEnforcementTests
+{
+    private static readonly Noxel.Core.Color.ColorSettings Strong = Noxel.Core.Color.ColorSettings.Default with
+    {
+        Saturation = 300, DarkBoost = 40, Highlights = -30, Brightness = 5,
+        Curves = Noxel.Core.Color.ToneCurves.Identity with { Master = new Noxel.Core.Color.Curve(new[] { new Noxel.Core.Color.CurvePoint(0, 0), new Noxel.Core.Color.CurvePoint(0.5, 0.6), new Noxel.Core.Color.CurvePoint(1, 1) }) },
+    };
+
+    [Fact]
+    public void Restrict_NothingAllowed_AppliesOnlyStandardValues()
+    {
+        var a = Noxel.Core.Color.ColorSafety.Restrict(Strong, _ => false);
+        Assert.Equal(Noxel.Core.Color.ColorSettings.StandardSaturationMax, a.Saturation);
+        Assert.Equal(0, a.DarkBoost);
+        Assert.Equal(0, a.Highlights);
+        Assert.True(a.Curves.IsIdentity);
+        Assert.Equal(5, a.Brightness);   // standard adjustments untouched
+    }
+
+    [Fact]
+    public void Restrict_AllAllowed_ChangesNothing() =>
+        Assert.Equal(Strong, Noxel.Core.Color.ColorSafety.Restrict(Strong, _ => true));
+
+    [Fact]
+    public void WithoutBlocked_ClampsSliders_KeepsCurves_AndIsStableWhenRepeated()
+    {
+        var c = Noxel.Core.Color.ColorSafety.WithoutBlocked(Strong, _ => true);
+        Assert.Equal(200, c.Saturation);
+        Assert.Equal(0, c.DarkBoost);
+        Assert.Equal(0, c.Highlights);
+        Assert.False(c.Curves.IsIdentity);
+        Assert.Equal(c, Noxel.Core.Color.ColorSafety.WithoutBlocked(c, _ => true));
+        Assert.Equal(Strong, Noxel.Core.Color.ColorSafety.WithoutBlocked(Strong, _ => false));   // mode off: nothing changes
+    }
+}

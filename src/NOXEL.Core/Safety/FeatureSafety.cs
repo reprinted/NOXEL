@@ -79,7 +79,7 @@ public static class SafetyRegistry
                 new SafetyFact(false, "Some competitive rules restrict screen color tools"),
                 // Measured 2026-12 (RTX 4060 Ti, 320 Hz): Windows' full-screen color filter adds about one refresh of
                 // display latency in games; FPS is unchanged. Gamma-ramp controls measured none; vibrance not measured.
-                new SafetyFact(false, "Saturation, brightness, contrast, temperature and LUTs use Windows' color filter, which can add about one frame of display latency in games. Gamma and curves (gamma ramp) measured none"),
+                new SafetyFact(false, "Saturation, brightness, contrast, temperature and LUTs use Windows' color filter, which added about one frame of display latency in games in our tests (one PC, presentation latency, not input latency). Gamma and curves (gamma ramp) showed no measurable added latency; vibrance wasn't measured"),
             },
         },
         new FeatureSafety

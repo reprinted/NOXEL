@@ -15,12 +15,13 @@ These are limits of Windows and graphics drivers, not bugs NOXEL hides. Each one
   (for example Scarlet), Windows Magnifier or a color-filter tool holds it, NOXEL's matrix controls are disabled
   with a message naming the running app and a **Retry** button.
 * **Latency.** While a non-identity matrix is active, Windows composes every frame (no independent flip). Measured
-  in December 2026 on an RTX 4060 Ti at 320 Hz: about one refresh of added display latency in every kind of game
-  load (+3.2 ms V-Sync, +4.1 ms CPU-bound, +5.3 ms GPU-bound uncapped) with no change in frame rate. This comes from
+  in December 2026 on one PC (RTX 4060 Ti, Windows 11 23H2, 320 Hz) with a presentation-latency proxy (present to
+  vblank, not input latency): about one refresh of added display latency in every kind of game load (+3.2 ms V-Sync,
+  +4.1 ms CPU-bound, +5.3 ms GPU-bound uncapped) with no change in frame rate. Other PCs may differ. This comes from
   Windows itself; NOXEL can't remove it. NOXEL releases the matrix whenever saturation, brightness, contrast,
   temperature and the engine LUT are neutral, so for the lowest latency use gamma, curves, Dark Boost or Highlights
-  instead. The gamma ramp measured no added latency; vibrance wasn't measured. Settings › Safety and
-  compatibility says the same.
+  instead. In the same tests the gamma ramp showed no measurable added latency; digital vibrance wasn't measured.
+  Settings › Safety and compatibility says the same.
 * **Vibrance vs. saturation are different.** Vibrance is the GPU's own output adjustment; saturation is a
   luminance-preserving matrix applied by Windows. They are not duplicates, but both increase colorfulness, so
   using both stacks the effect.

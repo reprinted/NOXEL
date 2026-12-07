@@ -27,6 +27,7 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        WireSearchEscape();
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
         Responsive.Attach(this);
         SmoothScroll.Attach(PageScroll);

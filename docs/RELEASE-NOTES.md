@@ -56,19 +56,22 @@ needs a `## x.y.z` section here before it can be released.
 * The countdown line on notices now has rounded ends.
 * After an update, NOXEL asks Windows to reload its icons, so the taskbar no longer keeps showing the old icon.
 * Settings, presets and shortcuts from 1.0.x are upgraded automatically (a backup of the old file is kept), and
-  unknown fields from newer versions are preserved.
+  unknown fields from newer versions are preserved. Going back to 1.0.3 keeps your settings; options it doesn't have
+  (such as Gaming Safety Mode and the emergency reset hotkey) return to their defaults when you come back to 1.1.0.
 
 ### Known limitations
 * Saturation, brightness, contrast, temperature and LUT Approximation use Windows' full-screen color filter. Windows
-  then composes every frame, which adds about one frame of display latency in games (measured +3 to +5 ms at
-  320 Hz; frame rate unchanged). Gamma, curves, Dark Boost and Highlights use the gamma ramp and measured no added
-  latency. Leave the filter-based controls at their defaults for the lowest latency.
+  then composes every frame, which added about one frame of display latency in games in our tests (+3 to +5 ms at
+  320 Hz on one RTX 4060 Ti PC, measured as presentation latency, not input latency; frame rate unchanged). Gamma,
+  curves, Dark Boost and Highlights use the gamma ramp, which showed no measurable added latency in the same tests.
+  Digital vibrance wasn't measured. Leave the filter-based controls at their defaults for the lowest latency.
 * Custom resolutions and Monitor Control were tested on NVIDIA only. DDC/CI depends on the monitor.
 * Not code-signed; not tested on a clean VM, at 125–200 % scaling or with touch.
 * More in [docs/KNOWN-LIMITATIONS.md](https://github.com/reprinted/NOXEL/blob/main/docs/KNOWN-LIMITATIONS.md).
 
 ### Validation
-* 219 automated tests pass. A copy of real 1.0.3 settings and presets upgraded with every value kept.
+* 225 automated tests pass. A copy of real 1.0.3 settings and presets upgraded with every value kept, and 1.1.0
+  settings were opened in the real 1.0.3 and back in 1.1.0 without being reset.
 * Tested on Windows 11 23H2 with an NVIDIA RTX 4060 Ti.
 
 ## 1.0.3

@@ -227,7 +227,7 @@ One earlier Phase 1 idle round read 161 MB and 0.5 % GPU. It ran at the same tim
 - HDR profile (curves + profile): 1.1 ms.
 - Gamma ramp with curves: 0.23 ms.
 
-**Display latency:** MHC2 (LUT, HDR look) and gamma ramps are fixed-function GPU output stages, so Microsoft documents no added frame. The Magnifier matrix can add up to one frame (as before). Not measured: that needs capture hardware.
+**Display latency:** MHC2 (LUT, HDR look) and gamma ramps are fixed-function GPU output stages, so Microsoft documents no added frame. The Magnifier matrix can add up to one frame. Measured in December 2026 (S3, one PC, present-to-vblank proxy, not input latency): matrix about +1 refresh, gamma ramp no measurable cost; MHC2 and vibrance not measured.
 
 **Not done / follow-ups:**
 - Per-monitor colour (parked).

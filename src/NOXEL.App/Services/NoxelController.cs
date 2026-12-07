@@ -87,16 +87,8 @@ public sealed class NoxelController
     /// only wait for an acknowledgment are kept: the warning asks for them when they are used. Curves are kept as they
     /// are; their editor shows that they are off.
     /// </summary>
-    private ColorSettings WithoutBlocked(ColorSettings s)
-    {
-        bool Blocked(string id) => Safety.WhyBlocked(id) is not null;
-        return s with
-        {
-            Saturation = Blocked(Noxel.Core.Safety.SafetyRegistry.ExtendedSaturation) ? Math.Min(s.Saturation, ColorSettings.StandardSaturationMax) : s.Saturation,
-            DarkBoost = Blocked(Noxel.Core.Safety.SafetyRegistry.DarkBoost) ? 0 : s.DarkBoost,
-            Highlights = Blocked(Noxel.Core.Safety.SafetyRegistry.Highlights) ? 0 : s.Highlights,
-        };
-    }
+    private ColorSettings WithoutBlocked(ColorSettings s) =>
+        Noxel.Core.Color.ColorSafety.WithoutBlocked(s, id => Safety.WhyBlocked(id) is not null);
 
     /// <summary>An acknowledgment was given (or the safety state changed outside this class).</summary>
     public void NotifySafetyChanged() { SaveSoon(); SafetyChanged?.Invoke(); }

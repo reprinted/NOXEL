@@ -86,7 +86,28 @@ public sealed class AppSettings
 
     // Hotkeys
     public bool HotkeysEnabled { get; set; }
-    public Dictionary<HotkeyAction, HotkeyBinding> Hotkeys { get; set; } = HotkeyDefaults.Create();
+    [JsonIgnore] public Dictionary<HotkeyAction, HotkeyBinding> Hotkeys { get; set; } = HotkeyDefaults.Create();
+
+    /// <summary>
+    /// Actions NOXEL 1.0.x knows. Its settings reader fails on an unknown key in the "hotkeys" map (and would then start
+    /// from defaults), so newer actions are written as separate fields, which older versions simply ignore.
+    /// </summary>
+    private static bool KnownTo10(HotkeyAction a) => a <= HotkeyAction.ShowWindow;
+
+    /// <summary>The "hotkeys" map on disk: only the actions 1.0.x can read. Reading still accepts any action.</summary>
+    [JsonPropertyName("hotkeys")]
+    public Dictionary<HotkeyAction, HotkeyBinding>? StoredHotkeys
+    {
+        get => Hotkeys?.Where(kv => KnownTo10(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        set { if (value is null) return; Hotkeys ??= HotkeyDefaults.Create(); foreach (var (k, v) in value) Hotkeys[k] = v; }
+    }
+
+    /// <summary>The emergency reset hotkey (added in 1.1.0), stored outside the "hotkeys" map for 1.0.x rollback.</summary>
+    public HotkeyBinding? EmergencyResetHotkey
+    {
+        get => Hotkeys is not null && Hotkeys.TryGetValue(HotkeyAction.EmergencyReset, out var b) ? b : null;
+        set { if (value is null) return; Hotkeys ??= HotkeyDefaults.Create(); Hotkeys[HotkeyAction.EmergencyReset] = value; }
+    }
 
     // Display
     public string? PreferredMonitorId { get; set; }
