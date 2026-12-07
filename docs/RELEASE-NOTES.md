@@ -3,6 +3,21 @@
 `scripts/release.ps1` copies the section for the version being released into the GitHub release, so each version
 needs a `## x.y.z` section here before it can be released.
 
+## 1.1.1
+
+**Downloads**
+* `NOXEL-Setup.exe` — Installer (recommended) for Windows x64.
+* `NOXEL.exe` — Portable Version (no installation required), self-contained Windows x64 app.
+* `NOXEL-source.zip` — Matching source code and build instructions (GPL-3.0-only).
+
+### Fixes
+* **Settings › Find a setting:** the text cursor no longer lands on top of the last character once the search text
+  gets long. The search box now keeps a steady width while you type instead of growing with its text.
+
+### Known limitations
+Unchanged from 1.1.0; see [docs/KNOWN-LIMITATIONS.md](https://github.com/reprinted/NOXEL/blob/main/docs/KNOWN-LIMITATIONS.md).
+Not code-signed.
+
 ## 1.1.0
 
 **Downloads**
