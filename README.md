@@ -36,10 +36,11 @@ Switch resolution and refresh rate, toggle between native and stretched modes, a
 | Area | What it does |
 |---|---|
 | Dashboard | Live monitor data (name, resolution, exact refresh rate, max Hz, native mode, color profile, HDR), active preset, favorites, quick actions. |
-| Display | Every driver-exposed mode per monitor, refresh-rate picker, favorites, custom-resolution lookup, native/stretched setup. Every change asks **Keep / Revert** and reverts by itself after 15 s; an interrupted change is rolled back on the next start. |
-| Color Studio | Digital vibrance (NVIDIA driver), saturation, brightness, contrast, temperature (Windows color matrix), gamma (where Windows allows it). Live preview, compare, look codes. Unavailable controls are disabled with the reason. |
-| Monitor Control | Enable or disable a monitor's device (as in Device Manager) and disconnect or reconnect a display from the desktop. Asks first, undoes itself after 15 s unless you keep the change, and never removes your last screen. |
+| Display | Every driver-exposed mode per monitor, refresh-rate picker, favorites, native/stretched and keep-aspect-ratio scaling, and custom resolutions and refresh rates on NVIDIA (capped at what the monitor declares). Every change asks **Keep / Revert** and reverts by itself after 15 s; a watchdog rolls it back if NOXEL crashes or hangs mid-change. |
+| Color Studio | Digital vibrance (NVIDIA driver), saturation, brightness, contrast, temperature (Windows color matrix), gamma, RGB curves, Dark Boost and Highlights (gamma ramp, where Windows allows it), night warmth, an HDR look through a Windows color profile, and LUT Approximation (Beta). Live preview, compare, look codes. Unavailable controls are disabled with the reason. |
+| Monitor Control | Specifications read from each monitor's EDID, main display, HDR on/off, drag-to-arrange, hardware brightness and contrast over DDC/CI, enable or disable a monitor's device and disconnect or reconnect a display. Asks first, undoes itself after 15 s unless you keep the change, and never removes your last screen. |
 | Presets | Display mode + colors in one profile, per monitor, with favorites, hotkeys, import/export and protected built-ins. |
+| Safety and recovery | Emergency reset (Ctrl+Alt+Shift+R, also when NOXEL hangs, or a desktop shortcut) restores colors and every display's saved mode. Safe mode after repeated crashes, change history with Revert, validated backup and restore, Gaming Safety Mode (on by default) and portable mode. |
 | Shell | Global hotkeys (`RegisterHotKey`, no keyboard hooks), tray menu, compact always-on-top view, single instance, optional start with Windows. |
 | Updates | Checks [NOXEL-Releases](https://github.com/reprinted/NOXEL-Releases) at start and daily (notify only by default). Installs only after size, SHA-256 and version checks, never during a pending display change. |
 

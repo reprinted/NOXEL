@@ -3,7 +3,7 @@
 The persistent plan for the 47-feature expansion. **Update this file whenever a feature changes status**, so progress
 survives between sessions (and between Claude and Codex; see `docs/CODEX-HANDOFF.md` and `docs/CLAUDE-HANDOFF.md`).
 
-Last updated: 2026-12-02 · Current phase: **Phase 2 (display management) complete, tagged `post-phase2`, awaiting approval** · Branch: `phase2-display` · Rollback: tag `pre-phase2` (= `post-phase0`, approved)
+Last updated: 2026-12-07 · **v1.1.0 release candidate** (Phases 0–2) on branch `release/v1.1.0`, waiting for the owner's approval to publish. Share Output, universal capture compatibility, virtual cameras and DWM experiments are **on hold** (owner, 2026-12-07); their research and code are kept on the local branch `experimental/share-output`, outside releases.
 
 ## Ground rules (from the owner, in force for every phase)
 

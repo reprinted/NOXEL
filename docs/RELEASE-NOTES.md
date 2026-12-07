@@ -3,6 +3,62 @@
 `scripts/release.ps1` copies the section for the version being released into the GitHub release, so each version
 needs a `## x.y.z` section here before it can be released.
 
+## 1.1.0
+
+**Downloads**
+* `NOXEL-Setup.exe` — Installer (recommended) for Windows x64.
+* `NOXEL.exe` — Portable Version (no installation required), self-contained Windows x64 app.
+* `NOXEL-source.zip` — Matching source code and build instructions (GPL-3.0-only).
+
+### New: safety and recovery
+* **Emergency reset:** Ctrl+Alt+Shift+R (works even when the NOXEL window hangs), a desktop shortcut or
+  `NOXEL.exe --emergency-reset` restores colors and every display's saved mode, also when NOXEL isn't running.
+* **Display watchdog:** while a display change waits for Keep / Revert, a small watchdog restores the previous mode if
+  NOXEL crashes or hangs.
+* **Safe mode** after two unexpected exits within 10 minutes (or `--safe-mode`).
+* **Change history** for display and settings changes, with Revert for kept display changes.
+* **Backup and restore** of settings and presets (`.noxelbackup`), validated before anything is replaced, with a
+  safety backup first.
+* **Portable mode:** a `NOXEL-data` folder next to `NOXEL.exe` keeps everything beside the app.
+* **Gaming Safety Mode** (on by default) keeps potentially sensitive features off. Settings › Safety and compatibility
+  explains how each one works.
+
+### New: display management
+* **Custom resolutions and refresh rates on NVIDIA** through NVIDIA's public NVAPI, capped at what the monitor
+  declares. The monitor always gets its native timing and the GPU scales. Saved custom resolutions can be listed and
+  removed.
+* **Keep aspect ratio** scaling.
+* **Monitor Control:** specifications read from each monitor's own EDID, make main display, HDR on/off,
+  drag-to-arrange, and hardware brightness and contrast over DDC/CI.
+* Every layout, HDR and mode change stays unsaved until you select Keep, and is undone on Revert, timeout, crash,
+  hang or emergency reset. All Keep / Revert prompts share one dialog.
+
+### New: Color Studio
+* **RGB curves** (master and per channel), **Dark Boost** and **Highlights**.
+* **Night warmth:** a warmer screen on a schedule.
+* **HDR look** through a Windows color profile built from your display's reported brightness and colors.
+* **LUT Approximation (Beta):** apply a `.cube` look as closely as Windows' color controls allow, through a Windows
+  color profile or NOXEL's engines, with an estimate of how close it gets.
+* Look codes include the new controls. Saturation above 200 % now applies.
+
+### Improvements and fixes
+* After an update, NOXEL asks Windows to reload its icons, so the taskbar no longer keeps showing the old icon.
+* Settings, presets and shortcuts from 1.0.x are upgraded automatically (a backup of the old file is kept), and
+  unknown fields from newer versions are preserved.
+
+### Known limitations
+* Saturation, brightness, contrast, temperature and LUT Approximation use Windows' full-screen color filter. Windows
+  then composes every frame, which adds about one frame of display latency in games (measured +3 to +5 ms at
+  320 Hz; frame rate unchanged). Gamma, curves, Dark Boost and Highlights use the gamma ramp and measured no added
+  latency. Leave the filter-based controls at their defaults for the lowest latency.
+* Custom resolutions and Monitor Control were tested on NVIDIA only. DDC/CI depends on the monitor.
+* Not code-signed; not tested on a clean VM, at 125–200 % scaling or with touch.
+* More in [docs/KNOWN-LIMITATIONS.md](https://github.com/reprinted/NOXEL/blob/main/docs/KNOWN-LIMITATIONS.md).
+
+### Validation
+* 215 automated tests pass. A copy of real 1.0.3 settings and presets upgraded with every value kept.
+* Tested on Windows 11 23H2 with an NVIDIA RTX 4060 Ti.
+
 ## 1.0.3
 
 **Downloads**

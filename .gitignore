@@ -21,6 +21,8 @@ desktop.ini
 
 # Local tooling and logs
 .claude/
+.codex/
+.mcp.json
 *.log
 noxel.log
 

@@ -8,14 +8,19 @@ These are limits of Windows and graphics drivers, not bugs NOXEL hides. Each one
 |---|---|---|---|
 | Digital vibrance | NVIDIA driver (NVAPI DVC, same as NVIDIA Control Panel) | Desktop, windowed, borderless **and exclusive-fullscreen** games, all NVIDIA-connected displays | AMD / Intel GPUs (disabled with a message). Displays on a non-NVIDIA adapter. |
 | Saturation, brightness, contrast, temperature | Windows full-screen color matrix (Magnification API — same mechanism as Windows color filters) | Desktop, windowed and borderless games, all displays | Exclusive-fullscreen games, protected (DRM) video, HDR output, Remote Desktop sessions. |
-| Gamma | Hardware gamma ramp (`SetDeviceGammaRamp`) | PCs whose driver allows ramps; also exclusive fullscreen | Many Windows 11 PCs with HDR-capable displays or auto color management, Remote Desktop, some virtual/USB displays. **Blocked on the development PC** (the API refuses even to read the current ramp). A color matrix is linear and cannot change gamma, so NOXEL disables the control instead of faking it. |
+| Gamma, RGB curves, Dark Boost, Highlights | Hardware gamma ramp (`SetDeviceGammaRamp`) | PCs whose driver allows ramps; also exclusive fullscreen | HDR output, some Windows 11 PCs with auto color management, Remote Desktop, some virtual/USB displays. A color matrix is linear and cannot change gamma, so NOXEL disables these controls instead of faking them. |
+| LUT Approximation (Beta) | A Windows color profile, or NOXEL's matrix + gamma ramp | SDR displays | A 3D LUT can only be approximated: the accuracy shown is an estimate. HDR output. |
 
 * **One app at a time.** Windows allows only one process to own the full-screen color matrix. If another color app
   (for example Scarlet), Windows Magnifier or a color-filter tool holds it, NOXEL's matrix controls are disabled
   with a message naming the running app and a **Retry** button.
-* **Latency.** While a non-identity matrix is active, Windows composes every frame (no independent flip), which can
-  add up to one frame of latency in borderless games. NOXEL releases the matrix whenever those four controls are
-  neutral. Vibrance has no such cost.
+* **Latency.** While a non-identity matrix is active, Windows composes every frame (no independent flip). Measured
+  in December 2026 on an RTX 4060 Ti at 320 Hz: about one refresh of added display latency in every kind of game
+  load (+3.2 ms V-Sync, +4.1 ms CPU-bound, +5.3 ms GPU-bound uncapped) with no change in frame rate. This comes from
+  Windows itself; NOXEL can't remove it. NOXEL releases the matrix whenever saturation, brightness, contrast,
+  temperature and the engine LUT are neutral, so for the lowest latency use gamma, curves, Dark Boost or Highlights
+  instead. The gamma ramp measured no added latency; vibrance wasn't measured. Settings › Safety and
+  compatibility says the same.
 * **Vibrance vs. saturation are different.** Vibrance is the GPU's own output adjustment; saturation is a
   luminance-preserving matrix applied by Windows. They are not duplicates, but both increase colorfulness, so
   using both stacks the effect.
@@ -28,15 +33,19 @@ These are limits of Windows and graphics drivers, not bugs NOXEL hides. Each one
 
 ## Display
 
-* **Only driver-exposed modes.** Windows' display APIs switch between modes the driver already offers. NOXEL cannot
-  create new timings. To add, say, 1568×1080, create it in NVIDIA Control Panel, AMD Software or CRU first.
+* **Custom resolutions are NVIDIA-only.** On NVIDIA, NOXEL can add custom resolutions and refresh rates through the
+  public NVAPI, capped at what the monitor declares; the monitor always gets its native timing and the GPU scales.
+  On AMD and Intel, NOXEL switches between modes the driver already offers; create others in AMD Software, Intel's
+  tools or CRU first.
 * **Stretching is separate from resolution.** Whether 4:3 fills a 16:9 panel depends on GPU or monitor scaling. NOXEL
   can request GPU stretch/center via `DEVMODE.dmDisplayFixedOutput`, but some drivers ignore it; set scaling in the
   GPU control panel if so.
 * **Refresh rates are integers.** `EnumDisplaySettingsEx` lists whole numbers (e.g. 320 Hz); the driver picks the
   matching timing (e.g. 319.998 Hz). The current exact rate from `QueryDisplayConfig` is shown on the Dashboard.
-* **Monitor enable/disable and arrangement** are not changed by NOXEL (by design: it never silently disables a
-  monitor). Connected-but-disabled monitors are listed with a pointer to Windows Settings.
+* **Monitor Control** (enable/disable, disconnect, main display, arrangement, HDR on/off) always asks first, can be
+  undone with a countdown and never removes your last screen. It has been tested on NVIDIA only.
+* **Hardware brightness and contrast (DDC/CI)** depend on the monitor: many monitors, TVs and laptop panels don't
+  support DDC/CI or have it turned off in their own menu. NOXEL only writes brightness and contrast.
 * **Hotkey and preset mode changes** apply without a prompt only for modes you already confirmed once with *Keep*;
   other modes bring up the confirmation window, also from games.
 * **Monitor identity.** On PCs where Windows returns no monitor device path (including the development PC), NOXEL

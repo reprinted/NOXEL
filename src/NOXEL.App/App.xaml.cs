@@ -99,8 +99,12 @@ public partial class App : Application
         Controller.ReleaseNotesRequested += () => _ = ShowReleaseNotesAsync();
         Controller.InstallUpdateRequested += () => _ = ConfirmInstallUpdateAsync();
         if (justUpdated)
+        {
             _ui.TryEnqueue(() => Controller.RaiseNotice(new Notice($"Updated to NOXEL v{Services.UpdateService.CurrentVersion()}",
                 "Your settings, presets and shortcuts were kept.", NoticeKind.Success)));
+            // Windows can keep the previous version's icon on the taskbar; ask it to reload NOXEL's icons.
+            Infrastructure.ShellIconRefresh.RunInBackground();
+        }
         _main?.OnBackendReady();
 #if DEBUG
         // Design check only (Debug builds): show the compatibility warning with a sample feature.
