@@ -18,7 +18,7 @@
                         <Setter Target="PagePanel.Spacing" Value="20" />
                         <Setter Target="PageHeading.FontSize" Value="26" />
                         <Setter Target="ThemeRadios.MaxColumns" Value="1" />
-                        <Setter Target="SearchBox.MaxWidth" Value="10000" />
+                        <Setter Target="SearchColumn.MaxWidth" Value="10000" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -30,9 +30,18 @@
                     <TextBlock Text="Settings" x:Name="PageHeading" Style="{StaticResource PageTitle}" />
                     <TextBlock Text="Everything is stored locally in %LOCALAPPDATA%\NOXEL. The only network use is the update check." Style="{StaticResource PageSubtitle}" />
                 </StackPanel>
-                <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Find a setting" MaxWidth="440" HorizontalAlignment="Left" MinWidth="280"
-                                QueryIcon="Find" TextChanged="OnSearchChanged"
-                                AutomationProperties.Name="Find a setting" ToolTipService.ToolTip="Find a setting (Ctrl+F)" />
+                <!-- The box's width must not follow its text: a left-aligned box auto-grew while typing, after its TextBox had
+                     already scrolled to keep the caret in view, which left the caret drawn over the last character.
+                     A star column gives it a width set by the page alone (up to 440, full width when narrow). -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="SearchColumn" Width="*" MaxWidth="440" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Find a setting" MinWidth="280"
+                                    QueryIcon="Find" TextChanged="OnSearchChanged"
+                                    AutomationProperties.Name="Find a setting" ToolTipService.ToolTip="Find a setting (Ctrl+F)" />
+                </Grid>
                 <TextBlock x:Name="NoResults" Style="{StaticResource MutedText}" Visibility="Collapsed" />
             </StackPanel>
 
