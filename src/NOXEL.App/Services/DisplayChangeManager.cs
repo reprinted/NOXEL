@@ -23,6 +23,17 @@ public sealed class PendingDisplayChange
     internal Noxel.Windows.DisplayApi.DisplayTopology.Snapshot? LayoutBefore { get; init; }
     public int SecondsLeft { get; set; }
     public string? Note { get; init; }
+    /// <summary>
+    /// Set by an in-window prompt: when the countdown runs out, the prompt closes first and then reverts. Changing the
+    /// mode while a ContentDialog is open and hiding it afterwards crashed WinUI (0xC000027B). If the prompt hasn't
+    /// resolved it two seconds later, the countdown reverts anyway.
+    /// </summary>
+    public bool PromptClosesFirst { get; set; }
+    /// <summary>Asks the in-window prompt to close (emergency reset). Raised from any thread.</summary>
+    public event Action? CloseRequested;
+    internal void RequestClose() => CloseRequested?.Invoke();
+    /// <summary>Completed by the in-window prompt once it has closed.</summary>
+    public TaskCompletionSource PromptClosed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource<ChangeDecision> Decision { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public event Action? Tick;
     internal void RaiseTick() => Tick?.Invoke();
@@ -249,6 +260,13 @@ public sealed class DisplayChangeManager
         var p = Pending;
         if (p is null) return false;
         Pending = null;
+        // Close an in-window prompt before the mode changes back (see PromptClosesFirst). If the UI doesn't respond
+        // within 1.5 s, restore anyway: getting the old mode back matters more.
+        if (p.PromptClosesFirst && !_ui.HasThreadAccess)
+        {
+            p.RequestClose();
+            p.PromptClosed.Task.Wait(TimeSpan.FromMilliseconds(1500));
+        }
         var r = _display.Restore(p.Monitor.DeviceName, p.Previous);
         if (!r.Success) Log.Error("Emergency revert failed: " + r.Message);
         RestoreLayout(p);
@@ -376,7 +394,7 @@ public sealed class DisplayChangeManager
             if (p is null) { t.Stop(); return; }
             p.SecondsLeft--;
             p.RaiseTick();
-            if (p.SecondsLeft <= 0) _ = ResolveAsync(ChangeDecision.Timeout);
+            if (p.SecondsLeft <= 0 && !(p.PromptClosesFirst && p.SecondsLeft > -2)) _ = ResolveAsync(ChangeDecision.Timeout);
         };
         return t;
     }

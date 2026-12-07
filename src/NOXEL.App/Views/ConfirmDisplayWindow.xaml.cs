@@ -77,7 +77,7 @@ public sealed partial class ConfirmDisplayWindow : Window
         if (!ReferenceEquals(p, _p)) return;
         _resolved = true;
         App.Controller!.Changes.PendingEnded -= OnEnded;
-        DispatcherQueue.TryEnqueue(Close);
+        DispatcherQueue.TryEnqueue(() => Close());
     }
 
     private void Resolve(ChangeDecision d)
