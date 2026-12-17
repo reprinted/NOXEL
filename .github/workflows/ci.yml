@@ -41,12 +41,12 @@ jobs:
       - name: Run tests and publish NOXEL
         shell: pwsh
         run: |
-          ./scripts/publish.ps1 -OutRoot "$env:GITHUB_WORKSPACE\\artifacts"
+          ./scripts/publish.ps1 -OutRoot "$env:GITHUB_WORKSPACE\artifacts"
 
       - name: Generate SHA-256 manifest
         shell: pwsh
         run: |
-          $releaseDir = Join-Path $env:GITHUB_WORKSPACE "artifacts\\release"
+          $releaseDir = Join-Path $env:GITHUB_WORKSPACE "artifacts\release"
           $exe = Join-Path $releaseDir "NOXEL.exe"
           if (-not (Test-Path $exe)) {
             throw "The publish script did not produce NOXEL.exe"
