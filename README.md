@@ -87,9 +87,15 @@ dotnet test tests/NOXEL.Tests                          # unit tests
 
 The version is set only in `Directory.Build.props`. More in [docs/BUILD.md](docs/BUILD.md).
 
+## Security and verification
+
+See the [security overview](docs/SECURITY-OVERVIEW.md) and [release verification guide](docs/RELEASE-VERIFICATION.md) for details about Windows API access, privileges, network activity, update integrity, SHA-256 checks, and CI build provenance. These documents also state what has not yet been independently verified.
+
 ## Documentation
 
 * [docs/BUILD.md](docs/BUILD.md): build, publish, installer, deployment
+* [docs/SECURITY-OVERVIEW.md](docs/SECURITY-OVERVIEW.md): Windows access, permissions, privacy and security status
+* [docs/RELEASE-VERIFICATION.md](docs/RELEASE-VERIFICATION.md): verify release checksums and CI build provenance
 * [docs/TESTING.md](docs/TESTING.md): what was verified on real hardware
 * [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md)
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
