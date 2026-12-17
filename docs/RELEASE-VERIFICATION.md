@@ -19,16 +19,16 @@ Each prepared release includes \`SHA256SUMS.txt\`. GitHub also exposes a SHA-256
 In PowerShell, from the folder containing \`NOXEL.exe\` and \`SHA256SUMS.txt\`, run:
 
 \`\`\`powershell
-$expectedLine = Get-Content .\\SHA256SUMS.txt |
-    Where-Object { $_ -match '\\s+NOXEL\\.exe$' } |
+$expectedLine = Get-Content .\SHA256SUMS.txt |
+    Where-Object { $_ -match '\s+NOXEL\.exe$' } |
     Select-Object -First 1
 
 if (-not $expectedLine) {
     throw "NOXEL.exe was not found in SHA256SUMS.txt"
 }
 
-$expected = ($expectedLine -split '\\s+')[0].ToLowerInvariant()
-$actual = (Get-FileHash .\\NOXEL.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+$expected = ($expectedLine -split '\s+')[0].ToLowerInvariant()
+$actual = (Get-FileHash .\NOXEL.exe -Algorithm SHA256).Hash.ToLowerInvariant()
 
 if ($actual -ne $expected) {
     throw "SHA-256 mismatch. Do not run this file."
@@ -52,7 +52,7 @@ The source repository's GitHub Actions workflow builds and tests NOXEL on a Wind
 5. Verify its provenance with GitHub CLI:
 
 \`\`\`powershell
-gh attestation verify .\\NOXEL.exe -R reprinted/NOXEL
+gh attestation verify .\NOXEL.exe -R reprinted/NOXEL
 \`\`\`
 
 The verification should identify the source repository and workflow associated with the attestation. Review the reported source commit and workflow identity rather than treating a successful command as a general safety certificate.
