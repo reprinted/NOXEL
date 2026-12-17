@@ -22,12 +22,12 @@ NOXEL is a desktop display utility. Its Windows integration is used for the foll
 
 | Area | Interfaces / behavior | Purpose |
 |---|---|---|
-| Display configuration | \`QueryDisplayConfig\`, \`DisplayConfigGetDeviceInfo\`, \`EnumDisplaySettingsEx\`, \`ChangeDisplaySettingsEx\` | Read monitor information and available modes, apply and revert display-mode changes |
-| Color adjustments | Windows Magnification API (\`MagSetFullscreenColorEffect\`), \`GetDeviceGammaRamp\` / \`SetDeviceGammaRamp\` | Apply supported Windows color-matrix and gamma-ramp adjustments |
+| Display configuration | `QueryDisplayConfig`, `DisplayConfigGetDeviceInfo`, `EnumDisplaySettingsEx`, `ChangeDisplaySettingsEx` | Read monitor information and available modes, apply and revert display-mode changes |
+| Color adjustments | Windows Magnification API (`MagSetFullscreenColorEffect`), `GetDeviceGammaRamp` / `SetDeviceGammaRamp` | Apply supported Windows color-matrix and gamma-ramp adjustments |
 | NVIDIA vibrance | NVIDIA NVAPI DVC interface | Read and adjust NVIDIA digital vibrance where supported |
 | Monitor controls | Windows device/display APIs and DDC/CI | Read monitor information and request supported brightness, contrast, enable/disable and arrangement operations |
-| Global hotkeys | \`RegisterHotKey\` | Register user-configured keyboard shortcuts; NOXEL does not use keyboard hooks for these shortcuts |
-| System tray and notifications | \`Shell_NotifyIcon\` and normal Windows UI facilities | Provide tray controls and notifications |
+| Global hotkeys | `RegisterHotKey` | Register user-configured keyboard shortcuts; NOXEL does not use keyboard hooks for these shortcuts |
+| System tray and notifications | `Shell_NotifyIcon` and normal Windows UI facilities | Provide tray controls and notifications |
 
 Some operations depend on the GPU driver, monitor firmware, Windows version, and display connection. Unsupported controls are intended to be disabled with an explanation rather than presented as universally available. See [known limitations](KNOWN-LIMITATIONS.md).
 
@@ -47,8 +47,8 @@ The public README documents:
 
 - No telemetry.
 - No user accounts.
-- Settings and presets stored locally as JSON under \`%LOCALAPPDATA%\NOXEL\`.
-- The application's update check contacts the GitHub API for \`reprinted/NOXEL-Releases\` over HTTPS.
+- Settings and presets stored locally as JSON under `%LOCALAPPDATA%\NOXEL`.
+- The application's update check contacts the GitHub API for `reprinted/NOXEL-Releases` over HTTPS.
 - Telegram links open in the user's browser when clicked; they are not background application telemetry.
 
 The application does not need a NOXEL account or a separate NOXEL-hosted service to operate. Building the source requires network access to restore NuGet dependencies; that is build-time activity, not the application's documented runtime update behavior.
@@ -57,21 +57,21 @@ These statements describe the intended and documented behavior. They are not a s
 
 ## Update integrity
 
-The updater downloads releases from the official \`NOXEL-Releases\` repository over HTTPS. Before installing an update, NOXEL checks:
+The updater downloads releases from the official `NOXEL-Releases` repository over HTTPS. Before installing an update, NOXEL checks:
 
 1. The downloaded file's size.
-2. Its SHA-256 digest against the release asset digest and \`SHA256SUMS.txt\`.
+2. Its SHA-256 digest against the release asset digest and `SHA256SUMS.txt`.
 3. The version reported by the downloaded executable against the release version.
 
-A mismatch causes the update to be rejected. The release preparation script also generates \`SHA256SUMS.txt\` for the portable executable and installer.
+A mismatch causes the update to be rejected. The release preparation script also generates `SHA256SUMS.txt` for the portable executable and installer.
 
 **Important distinction:** A checksum can detect a changed or corrupted file when compared with a trusted checksum. A checksum alone does not prove who produced the file. GitHub-hosted release assets are not currently Authenticode code-signed, so Windows SmartScreen may show an unfamiliar-app warning.
 
 ## Build and verification status
 
-The repository includes [documented build instructions](BUILD.md) and a GitHub Actions workflow that builds and tests the source on Windows. On version-tag builds, the workflow also generates a GitHub artifact attestation for its CI-built \`NOXEL.exe\`.
+The repository includes [documented build instructions](BUILD.md) and a GitHub Actions workflow that builds and tests the source on Windows. On version-tag builds, the workflow also generates a GitHub artifact attestation for its CI-built `NOXEL.exe`.
 
-The attestation describes the source repository and workflow that produced that CI artifact. It is useful provenance evidence, but it does **not** by itself prove that a separately uploaded file in \`NOXEL-Releases\` is byte-for-byte identical to the CI artifact.
+The attestation describes the source repository and workflow that produced that CI artifact. It is useful provenance evidence, but it does **not** by itself prove that a separately uploaded file in `NOXEL-Releases` is byte-for-byte identical to the CI artifact.
 
 The CI artifact is a reference build for inspection and comparison. It is not currently the official release publishing pipeline.
 
