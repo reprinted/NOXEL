@@ -59,7 +59,7 @@ jobs:
       - name: Upload CI build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: noxel-ci-\${{ github.sha }}
+          name: noxel-ci-${{ github.sha }}
           path: |
             artifacts/release/NOXEL.exe
             artifacts/release/SHA256SUMS.txt
