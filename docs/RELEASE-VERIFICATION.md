@@ -14,11 +14,11 @@ https://github.com/reprinted/NOXEL
 
 ## 2. Verify the SHA-256 checksum
 
-Each prepared release includes \`SHA256SUMS.txt\`. GitHub also exposes a SHA-256 digest for uploaded release assets.
+Each prepared release includes `SHA256SUMS.txt`. GitHub also exposes a SHA-256 digest for uploaded release assets.
 
-In PowerShell, from the folder containing \`NOXEL.exe\` and \`SHA256SUMS.txt\`, run:
+In PowerShell, from the folder containing `NOXEL.exe` and `SHA256SUMS.txt`, run:
 
-\`\`\`powershell
+```powershell
 $expectedLine = Get-Content .\SHA256SUMS.txt |
     Where-Object { $_ -match '\s+NOXEL\.exe$' } |
     Select-Object -First 1
@@ -35,9 +35,9 @@ if ($actual -ne $expected) {
 }
 
 "SHA-256 matches."
-\`\`\`
+```
 
-For the installer, replace \`NOXEL.exe\` with \`NOXEL-Setup.exe\` in the command.
+For the installer, replace `NOXEL.exe` with `NOXEL-Setup.exe` in the command.
 
 A matching checksum confirms that the file matches the published digest. It does not independently identify the publisher if the checksum and file are obtained from the same compromised source.
 
@@ -47,17 +47,17 @@ The source repository's GitHub Actions workflow builds and tests NOXEL on a Wind
 
 1. Open the source repository's **Actions** tab.
 2. Select the workflow run for the source tag you want to inspect.
-3. Download the \`noxel-ci-<commit>\` artifact.
-4. Extract \`NOXEL.exe\`.
+3. Download the `noxel-ci-<commit>` artifact.
+4. Extract `NOXEL.exe`.
 5. Verify its provenance with GitHub CLI:
 
-\`\`\`powershell
+```powershell
 gh attestation verify .\NOXEL.exe -R reprinted/NOXEL
-\`\`\`
+```
 
 The verification should identify the source repository and workflow associated with the attestation. Review the reported source commit and workflow identity rather than treating a successful command as a general safety certificate.
 
-**Important:** This attestation applies to the executable produced by the GitHub Actions workflow. It does not automatically attest the separately uploaded official release executable in \`NOXEL-Releases\`. The two files can be compared by SHA-256, but byte-for-byte equivalence is not currently guaranteed.
+**Important:** This attestation applies to the executable produced by the GitHub Actions workflow. It does not automatically attest the separately uploaded official release executable in `NOXEL-Releases`. The two files can be compared by SHA-256, but byte-for-byte equivalence is not currently guaranteed.
 
 ## 4. VirusTotal reports
 
