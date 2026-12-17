@@ -47,7 +47,7 @@ The public README documents:
 
 - No telemetry.
 - No user accounts.
-- Settings and presets stored locally as JSON under \`%LOCALAPPDATA%\\NOXEL\`.
+- Settings and presets stored locally as JSON under \`%LOCALAPPDATA%\NOXEL\`.
 - The application's update check contacts the GitHub API for \`reprinted/NOXEL-Releases\` over HTTPS.
 - Telegram links open in the user's browser when clicked; they are not background application telemetry.
 
