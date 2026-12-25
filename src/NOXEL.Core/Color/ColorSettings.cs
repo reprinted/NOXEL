@@ -66,6 +66,19 @@ public sealed record ColorSettings
     public bool MatrixIsIdentity => Math.Abs(Saturation - 100) < 0.01 && Math.Abs(Brightness) < 0.01 && Math.Abs(Contrast - 100) < 0.01 && Math.Abs(Temperature) < 0.01;
     public bool VibranceIsDefault => Math.Abs(Vibrance - 50) < 0.01;
 
+    /// <summary>The value of one control in this look.</summary>
+    public double ValueOf(ColorControl c) => c switch
+    {
+        ColorControl.Vibrance => Vibrance,
+        ColorControl.Saturation => Saturation,
+        ColorControl.Brightness => Brightness,
+        ColorControl.Contrast => Contrast,
+        ColorControl.Gamma => Gamma,
+        ColorControl.DarkBoost => DarkBoost,
+        ColorControl.Highlights => Highlights,
+        _ => Temperature,
+    };
+
     public string Summary()
     {
         var parts = new List<string>();

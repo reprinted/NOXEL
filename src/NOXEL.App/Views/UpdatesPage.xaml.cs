@@ -11,8 +11,8 @@ using Noxel.Windows.SystemIntegration;
 namespace Noxel.App.Views;
 
 /// <summary>
-/// Updates: the installed and latest version, checking, downloading and installing, the update mode, and on test
-/// builds the test build feed. Its own sidebar page since Dec 2026 (it was a group inside Settings).
+/// Updates: the installed and latest version, checking, downloading and installing, and the update mode. Its own
+/// sidebar page since Dec 2026 (it was a group inside Settings).
 /// </summary>
 public sealed partial class UpdatesPage : Page
 {
@@ -50,8 +50,9 @@ public sealed partial class UpdatesPage : Page
         bool available = u.LastResult?.Status == Noxel.Core.Updates.UpdateCheckStatus.UpdateAvailable;
         UpdCheck.IsEnabled = !u.Checking && u.Stage != DownloadStage.Downloading;
         UpdNotes.IsEnabled = u.Latest is not null;
-        UpdDownload.IsEnabled = available && u.Stage is DownloadStage.None or DownloadStage.Failed;
-        UpdInstall.IsEnabled = u.Stage == DownloadStage.Ready;
+        bool ready = u.Stage == DownloadStage.Ready;
+        UpdNow.Content = ready ? "Install and restart" : u.Stage == DownloadStage.Failed ? "Try again" : "Update now";
+        UpdNow.IsEnabled = !u.Checking && (ready || (available && u.Stage is DownloadStage.None or DownloadStage.Failed));
         bool busy = u.Stage is DownloadStage.Downloading or DownloadStage.Verifying;
         UpdProgressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         if (busy)
@@ -61,7 +62,7 @@ public sealed partial class UpdatesPage : Page
             UpdBar.Value = pct;
             UpdBar.IsIndeterminate = u.Stage == DownloadStage.Verifying;
             UpdProgressText.Text = u.Stage == DownloadStage.Verifying ? "Verifying SHA-256…"
-                : $"{u.Received / 1048576.0:0.0} MB of {u.Total / 1048576.0:0.0} MB · {pct:0}% · {u.BytesPerSecond / 1048576.0:0.0} MB/s";
+                : Noxel.Core.Updates.UpdateFlow.Progress(u.Received, u.Total, u.BytesPerSecond);
             UpdCancel.IsEnabled = u.Stage == DownloadStage.Downloading;
         }
     }
@@ -75,7 +76,6 @@ public sealed partial class UpdatesPage : Page
 
     private async void OnUpdateCheck(object sender, RoutedEventArgs e) => await _c.Updates.CheckAsync(manual: true);
     private async void OnUpdateNotes(object sender, RoutedEventArgs e) => await App.Current.ShowReleaseNotesAsync();
-    private async void OnUpdateDownload(object sender, RoutedEventArgs e) => await _c.Updates.DownloadAsync();
     private void OnUpdateCancel(object sender, RoutedEventArgs e) => _c.Updates.CancelDownload();
-    private async void OnUpdateInstall(object sender, RoutedEventArgs e) => await App.Current.ConfirmInstallUpdateAsync();
+    private async void OnUpdateNow(object sender, RoutedEventArgs e) => await _c.Updates.UpdateNowAsync();
 }

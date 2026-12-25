@@ -48,8 +48,8 @@
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="UpdNotes" Content="View release notes" Click="OnUpdateNotes" />
-                                        <Button x:Name="UpdDownload" Content="Download update" Click="OnUpdateDownload" />
-                                        <Button x:Name="UpdInstall" Content="Install update" Style="{StaticResource NoxelPrimaryButton}" Click="OnUpdateInstall" />
+                                        <Button x:Name="UpdNow" Content="Update now" Style="{StaticResource NoxelPrimaryButton}" Click="OnUpdateNow"
+                                                ToolTipService.ToolTip="Gets the newest version, checks it, then NOXEL closes, updates and reopens. Your settings are kept." />
                                     </StackPanel>
                                 </StackPanel>
                             </ctl:SettingRow.Below>

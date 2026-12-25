@@ -39,7 +39,7 @@ public sealed partial class NoxelController
             _foreground = new ForegroundWatcher(Host);
             _foreground.ForegroundChanged += (name, pid) => Ui.TryEnqueue(() => _ = OnForegroundAsync(name, pid));
             _foreground.ProcessExited += pid => Ui.TryEnqueue(() => _ = OnGameExitedAsync(pid));
-            UpdateGameWatcher();
+            if (!StartupSteps.TryRun("game profiles", UpdateGameWatcher)) RetryLater("game profiles", UpdateGameWatcher);
         }
         catch (Exception ex) { Log.Error("Game profiles", ex); }
     }

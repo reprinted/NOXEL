@@ -8,7 +8,7 @@ Switch resolution and refresh rate, toggle between native and stretched modes, a
 
 **[Download the Windows installer (recommended)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL-Setup.exe)** · [Portable NOXEL.exe (no installation)](https://github.com/reprinted/NOXEL-Releases/releases/latest/download/NOXEL.exe) · [Release notes and checksums](https://github.com/reprinted/NOXEL-Releases/releases/latest)
 
-**Latest stable release: [v1.3.0](https://github.com/reprinted/NOXEL-Releases/releases/tag/v1.3.0)** · [Telegram development updates](https://t.me/noxelhome)
+**Latest stable release: [v1.3.1](https://github.com/reprinted/NOXEL-Releases/releases/tag/v1.3.1)** · [Telegram development updates](https://t.me/noxelhome)
 
 [![Latest release](https://img.shields.io/github/v/release/reprinted/NOXEL-Releases?color=7065ce)](https://github.com/reprinted/NOXEL-Releases/releases/latest) [![Release asset downloads](https://img.shields.io/github/downloads/reprinted/NOXEL-Releases/total?color=7065ce&label=release%20asset%20downloads)](https://github.com/reprinted/NOXEL-Releases/releases) [![License](https://img.shields.io/badge/license-GPL--3.0--only-7065ce)](LICENSE) [![Telegram](https://img.shields.io/badge/Telegram-Development%20updates-229ED9?logo=telegram&logoColor=white)](https://t.me/noxelhome)
 
@@ -95,7 +95,7 @@ installer.
 dotnet build src/NOXEL.App/NOXEL.App.csproj          # Debug build
 dotnet test tests/NOXEL.Tests                          # unit tests
 ./scripts/publish.ps1                                  # tests + NOXEL.exe (+ NOXEL-Setup.exe if Inno Setup is installed)
-./scripts/release.ps1 -Version 1.3.0                   # release folder with SHA256SUMS.txt; uploads nothing
+./scripts/release.ps1 -Version 1.3.1                   # release folder with SHA256SUMS.txt; uploads nothing
 ```
 
 The version is set only in `Directory.Build.props`. More in [docs/BUILD.md](docs/BUILD.md).

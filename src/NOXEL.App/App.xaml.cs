@@ -82,6 +82,8 @@ public partial class App : Application
 
         // Opening NOXEL again (exe, shortcut, Start menu) while it runs in the tray is a launch: play the intro.
         Program.Instance?.ListenForActivation(() => _ui.TryEnqueue(() => ShowMain(page: null, relaunch: true)));
+        // NOXEL-Setup.exe run by hand while NOXEL is open asks it to close instead of telling the user to.
+        Program.Instance?.ListenForExitRequest(() => _ui.TryEnqueue(ExitApp));
         // "NOXEL.exe --emergency-reset" (desktop shortcut) while NOXEL runs: reset off the UI thread.
         Program.Instance?.ListenForEmergencyReset(() => Controller?.EmergencyResetNow("shortcut"));
         Program.Instance?.ListenForPresetRequest(id => _ui.TryEnqueue(() =>
@@ -104,7 +106,7 @@ public partial class App : Application
 
         Controller.Changes.PendingStarted += OnPendingDisplayChange;
         Controller.ReleaseNotesRequested += () => _ = ShowReleaseNotesAsync();
-        Controller.InstallUpdateRequested += () => _ = ConfirmInstallUpdateAsync();
+        Controller.InstallUpdateRequested += () => _ui.TryEnqueue(InstallUpdateNow);
         if (justUpdated)
         {
             _ui.TryEnqueue(() => Controller.RaiseNotice(new Notice($"Updated to NOXEL v{Services.UpdateService.CurrentVersion()}",
@@ -412,23 +414,17 @@ public partial class App : Application
         }
     }
 
-    public async Task ConfirmInstallUpdateAsync()
+    /// <summary>
+    /// Hands over to the verified installer or portable updater. Only ever started by a click (Update now, Install now,
+    /// Install and restart), which already says NOXEL closes and reopens, so there is no second question.
+    /// </summary>
+    public void InstallUpdateNow()
     {
-        var u = Controller?.Updates;
-        if (u is null) return;
-        ShowMain();
-        if (_main?.Content?.XamlRoot is not { } root) return;
-        var blocker = u.InstallBlocker();
-        if (blocker is not null) { Controller!.RaiseNotice(new Notice("Can't install yet", blocker, NoticeKind.Warning)); return; }
-        var how = u.Kind == InstallKind.Installed
-            ? "NOXEL will close, run the verified installer and reopen."
-            : "NOXEL will close, replace this NOXEL.exe with the verified new version (the old one is kept as NOXEL.previous.exe) and reopen.";
-        var d = Dialogs.Create(root, _main.Content is FrameworkElement fe ? fe.ActualTheme : ElementTheme.Default,
-            $"Install NOXEL v{u.ReadyVersion}?", how + " Your color look is turned off first and your settings and presets are kept.",
-            "Install and restart", "Not now", primaryIsDefault: true);
-        if (await d.ShowSafeAsync() != Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary) return;
+        if (Controller?.Updates is not { } u) return;
         var err = u.Install();
-        if (err is not null) Controller!.RaiseNotice(new Notice("Update not installed", err, NoticeKind.Error));
+        if (err is null) return;
+        ShowMain();
+        Controller.RaiseNotice(new Notice("Update not installed", err, NoticeKind.Error));
     }
 
     public static void EmergencyRestore()

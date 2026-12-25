@@ -12,6 +12,10 @@ public sealed class SingleInstance : IDisposable
     private const string EventName = @"Local\NOXEL.Activate.7f3c2a91";
     private const string EmergencyEventName = @"Local\NOXEL.EmergencyReset.7f3c2a91";
     private const string PresetEventName = @"Local\NOXEL.ApplyPreset.7f3c2a91";
+    // Set by NOXEL-Setup.exe (installer/NOXEL.iss) when someone runs Setup while NOXEL is open: NOXEL exits cleanly.
+    private const string ExitEventName = @"Local\NOXEL.Exit.7f3c2a91";
+    private EventWaitHandle? _exit;
+    private RegisteredWaitHandle? _exitWait;
     private EventWaitHandle? _preset;
     private RegisteredWaitHandle? _presetWait;
     private readonly Mutex _mutex;
@@ -68,6 +72,16 @@ public sealed class SingleInstance : IDisposable
         catch { return false; }
     }
 
+    /// <summary>
+    /// The running NOXEL listens for Setup asking it to close (restoring colours and saving first), so installing
+    /// over a running copy needs no trip to the tray icon. The callback runs on a thread-pool thread.
+    /// </summary>
+    public void ListenForExitRequest(Action onExit)
+    {
+        _exit ??= new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName + _scope);
+        _exitWait = ThreadPool.RegisterWaitForSingleObject(_exit, (_, _) => onExit(), null, Timeout.Infinite, executeOnlyOnce: true);
+    }
+
     private static string PresetRequestFile => Path.Combine(Noxel.Core.Infrastructure.AppPaths.Root, "preset-request.txt");
 
     /// <summary>
@@ -105,6 +119,8 @@ public sealed class SingleInstance : IDisposable
 
     public void Dispose()
     {
+        _exitWait?.Unregister(null);
+        _exit?.Dispose();
         _presetWait?.Unregister(null);
         _preset?.Dispose();
         _wait?.Unregister(null);

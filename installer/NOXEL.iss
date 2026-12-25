@@ -9,6 +9,12 @@
 ;
 ; Silent updates (started by NOXEL's updater: /SILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /RELAUNCH=1) wait for the running
 ; NOXEL to exit, install, then start NOXEL again with --updated.
+;
+; Kept short on purpose (Dec 2026): one page with the desktop-shortcut box and an Install button, then Finish with
+; "Launch NOXEL" ticked. No license acceptance (the GPL needs none; LICENSE.txt is still installed), no "for me or for
+; all users" question (per-user; /ALLUSERS still works from the command line, and an existing all-users copy is
+; updated in place), no folder page (/DIR= still works), no Ready page. Running Setup while NOXEL is open offers to
+; close it. An installer older than the installed NOXEL refuses to replace it.
 
 #define AppName "NOXEL"
 #ifndef AppVersion
@@ -39,10 +45,13 @@ VersionInfoProductName=NOXEL
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-DisableDirPage=auto
+DisableDirPage=yes
+DisableReadyPage=yes
+DisableWelcomePage=yes
 UsePreviousAppDir=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=commandline
+UsePreviousPrivileges=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
@@ -57,8 +66,7 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-; GNU GPL v3 is shown for information; it does not restrict running the program.
-LicenseFile=..\LICENSE
+; The GNU GPL v3 is installed as LICENSE.txt. It does not restrict running the program, so Setup asks nobody to accept it.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
@@ -86,29 +94,119 @@ Filename: "{app}\{#AppExe}"; Description: "Launch NOXEL"; Flags: nowait postinst
 Filename: "{app}\{#AppExe}"; Parameters: "--updated"; Flags: nowait; Check: ShouldRelaunch
 
 [Code]
+const
+  EVENT_MODIFY_STATE = $0002;
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7F3C2A91-5E2B-4C8E-9D6A-0E4B1A6C9F21}_is1';
+
+function OpenEvent(dwDesiredAccess: Cardinal; bInheritHandle: Integer; lpName: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(hEvent: THandle): Integer;
+  external 'SetEvent@kernel32.dll stdcall';
+function CloseHandle(hObject: THandle): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
+
 function ShouldRelaunch(): Boolean;
 begin
   Result := WizardSilent() and (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 
-// When NOXEL's updater starts this installer, NOXEL is still shutting down (restoring colours, saving settings).
-// Wait up to 30 s for it to release its single-instance mutex before touching any files.
-function InitializeSetup(): Boolean;
+// Waits up to Quarters x 250 ms for the running NOXEL to release its single-instance mutex.
+function WaitForNoxelToExit(Quarters: Integer): Boolean;
 var
   Tries: Integer;
 begin
   Tries := 0;
-  while CheckForMutexes('{#AppMutex}') and (Tries < 120) do
+  while CheckForMutexes('{#AppMutex}') and (Tries < Quarters) do
   begin
     Sleep(250);
     Tries := Tries + 1;
   end;
-  if CheckForMutexes('{#AppMutex}') then
+  Result := not CheckForMutexes('{#AppMutex}');
+end;
+
+// Asks a running NOXEL (1.3.1 and later) to close cleanly: it restores colours and saves first.
+function AskNoxelToExit(): Boolean;
+var
+  H: THandle;
+begin
+  Result := False;
+  H := OpenEvent(EVENT_MODIFY_STATE, 0, 'Local\NOXEL.Exit.7f3c2a91');
+  if H <> 0 then
+  begin
+    Result := SetEvent(H) <> 0;
+    CloseHandle(H);
+  end;
+end;
+
+// "1.3.0", "1.3.1-dev+5" -> number for comparing; the part after - or + is ignored. -1 when unreadable.
+function VersionNumber(V: String): Int64;
+var
+  P, Part, I: Integer;
+  S: String;
+begin
+  Result := 0;
+  P := Pos('-', V); if P > 0 then V := Copy(V, 1, P - 1);
+  P := Pos('+', V); if P > 0 then V := Copy(V, 1, P - 1);
+  for I := 1 to 3 do
+  begin
+    P := Pos('.', V);
+    if P > 0 then begin S := Copy(V, 1, P - 1); V := Copy(V, P + 1, Length(V)); end
+    else begin S := V; V := ''; end;
+    Part := StrToIntDef(Trim(S), -1);
+    if (Part < 0) or (Part > 65535) then begin Result := -1; exit; end;
+    Result := Result * 65536 + Part;
+  end;
+end;
+
+function InstalledVersion(): String;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', Result) then
+    RegQueryStringValue(HKLM, UninstallKey, 'DisplayVersion', Result);
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Installed: String;
+begin
+  Result := True;
+
+  // An old NOXEL-Setup.exe (say, one left in Downloads) must not replace a newer NOXEL.
+  Installed := InstalledVersion();
+  if (Installed <> '') and (VersionNumber('{#AppVersion}') >= 0) and
+     (VersionNumber(Installed) > VersionNumber('{#AppVersion}')) then
   begin
     if not WizardSilent() then
-      MsgBox('NOXEL is still running. Exit NOXEL from its tray icon, then run Setup again.', mbError, MB_OK);
+      MsgBox('NOXEL v' + Installed + ' is already installed, and this installer is the older v{#AppVersion}.' + #13#10#13#10 +
+        'Nothing was changed. The newest version is always at github.com/reprinted/NOXEL-Releases/releases/latest, and NOXEL updates itself from Settings ' + #187 + ' Updates.',
+        mbInformation, MB_OK);
     Result := False;
-  end
-  else
-    Result := True;
+    exit;
+  end;
+
+  if not CheckForMutexes('{#AppMutex}') then exit;
+
+  // Started by NOXEL's own updater: NOXEL is already shutting down (restoring colours, saving settings).
+  if WizardSilent() then
+  begin
+    Result := WaitForNoxelToExit(120);
+    exit;
+  end;
+
+  // Run by hand while NOXEL is open: offer to close it instead of sending the user to the tray icon.
+  if WaitForNoxelToExit(4) then exit;
+  if MsgBox('NOXEL is open. Setup will close it (your colours go back to normal and your settings are saved), install, and open it again.', mbConfirmation, MB_OKCANCEL) <> IDOK then
+  begin
+    Result := False;
+    exit;
+  end;
+  if AskNoxelToExit() and WaitForNoxelToExit(120) then exit;
+
+  // An older NOXEL that can't be asked, or one that didn't close in time.
+  while CheckForMutexes('{#AppMutex}') do
+    if MsgBox('NOXEL is still open. Right-click its icon near the clock, choose Exit, then press Retry.', mbError, MB_RETRYCANCEL) <> IDRETRY then
+    begin
+      Result := False;
+      exit;
+    end;
 end;

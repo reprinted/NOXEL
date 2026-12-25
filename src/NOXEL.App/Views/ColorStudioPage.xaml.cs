@@ -95,17 +95,10 @@ public sealed partial class ColorStudioPage : Page
         _ => ColorSettings.TemperatureRange,
     };
 
-    private static double Get(ColorSettings s, ColorControl c) => c switch
-    {
-        ColorControl.Vibrance => s.Vibrance,
-        ColorControl.Saturation => s.Saturation,
-        ColorControl.Brightness => s.Brightness,
-        ColorControl.Contrast => s.Contrast,
-        ColorControl.Gamma => s.Gamma,
-        ColorControl.DarkBoost => s.DarkBoost,
-        ColorControl.Highlights => s.Highlights,
-        _ => s.Temperature,
-    };
+    private static double Get(ColorSettings s, ColorControl c) => s.ValueOf(c);
+
+    /// <summary>A control's reset goes back to the active preset's value (Cinema's 110 % contrast), or the default.</summary>
+    private double ResetValue(ColorControl c) => Noxel.Core.Presets.PresetReset.Value(_c.ActivePreset, c);
 
     private static ColorSettings With(ColorSettings s, ColorControl c, double v) => c switch
     {
@@ -211,9 +204,9 @@ public sealed partial class ColorStudioPage : Page
                     or global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Down or global::Windows.System.VirtualKey.PageDown or global::Windows.System.VirtualKey.Home)
                     WarnIfAtLimit(row, slider.Value);
             }), handledEventsToo: true);
-            slider.DoubleTapped += (_, _) => OnValue(row, range.Default, fromSlider: false);
+            slider.DoubleTapped += (_, _) => OnValue(row, ResetValue(c), fromSlider: false);
             number.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) OnValue(row, e.NewValue, fromSlider: false); };
-            reset.Click += (_, _) => OnValue(row, range.Default, fromSlider: false);
+            reset.Click += (_, _) => OnValue(row, ResetValue(c), fromSlider: false);
             _rows[c] = row;
             Rows.Children.Add(grid);
         }
@@ -262,6 +255,8 @@ public sealed partial class ColorStudioPage : Page
                 row.Reason.Text = reason;
                 row.Reason.Visibility = reason.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
+            var resetTip = "Reset to " + Noxel.Core.Presets.PresetReset.Label(_c.ActivePreset);
+            foreach (var row in _rows.Values) ToolTipService.SetToolTip(row.Reset, resetTip);
             LookName.Text = _c.ActivePresetLabel;
             LookSummary.Text = SummaryWithLut(s);
             UpdateApplyState();
@@ -571,7 +566,8 @@ public sealed partial class ColorStudioPage : Page
 
     private void OnResetAll(object sender, RoutedEventArgs e)
     {
-        _pending = ColorSettings.Default;
+        // Back to the active preset's look (or the defaults when no preset with colors is active).
+        _pending = Noxel.Core.Presets.PresetReset.Target(_c.ActivePreset);
         if (EditsAreLive) { _dirty = true; Flush(); return; }
         ShowPending();   // live preview off: staged until Apply changes
         MarkEdited();

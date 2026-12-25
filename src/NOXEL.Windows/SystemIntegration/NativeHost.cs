@@ -41,6 +41,10 @@ public sealed unsafe class NativeHost : IDisposable
     private IntPtr _trayIcon;
     private string _trayTooltip = "NOXEL";
     private bool _trayVisible;
+    // The app asked for the icon. Kept so it is added once the taskbar is ready (right after Windows starts it may not be).
+    private bool _trayWanted;
+    private int _trayRetry;
+    private System.Threading.Timer? _trayRetryTimer;
     private readonly Dictionary<int, HotkeyGesture> _hotkeys = new();
 
     public event Action<int>? HotkeyPressed;
@@ -147,9 +151,9 @@ public sealed unsafe class NativeHost : IDisposable
                 HandleTray((uint)(lParam.ToInt64() & 0xFFFF));
                 return true;
         }
-        if (msg == _taskbarCreated && _taskbarCreated != 0 && _trayVisible)
+        if (msg == _taskbarCreated && _taskbarCreated != 0 && _trayWanted)
         {
-            // Explorer restarted: re-add our icon.
+            // The taskbar was (re)created: Explorer restarted, or it just finished starting after Windows did.
             _trayVisible = false;
             AddOrUpdateTray();
             return true;
@@ -207,7 +211,11 @@ public sealed unsafe class NativeHost : IDisposable
 
     // ---------------- Tray ----------------
 
-    public void ShowTray(string iconPath, string tooltip) => Invoke(() =>
+    /// <summary>
+    /// Shows the tray icon. Doesn't wait: right after Windows starts, the taskbar can be slow or not there yet, so the
+    /// icon is added on the host thread when it can be, and retried until the taskbar takes it.
+    /// </summary>
+    public void ShowTray(string iconPath, string tooltip) => Post(() =>
     {
         if (_trayIcon == IntPtr.Zero)
         {
@@ -216,8 +224,23 @@ public sealed unsafe class NativeHost : IDisposable
             _trayIcon = LoadImageW(IntPtr.Zero, iconPath, IMAGE_ICON, cx, cy, LR_LOADFROMFILE);
         }
         _trayTooltip = tooltip;
+        _trayWanted = true;
         AddOrUpdateTray();
+        if (!_trayVisible) ScheduleTrayRetry();
     });
+
+    private void ScheduleTrayRetry()
+    {
+        if (_trayRetry >= StartupSteps.RetryDelays.Count) { Log.Info("Tray icon: the taskbar never took it; it is added when Explorer next starts."); return; }
+        var wait = StartupSteps.RetryDelays[_trayRetry++];
+        _trayRetryTimer?.Dispose();
+        _trayRetryTimer = new System.Threading.Timer(_ => Post(() =>
+        {
+            if (!_trayWanted || _trayVisible) return;
+            AddOrUpdateTray();
+            if (!_trayVisible) ScheduleTrayRetry();
+        }), null, wait, Timeout.InfiniteTimeSpan);
+    }
 
     public void SetTrayTooltip(string tooltip) => Post(() =>
     {
@@ -238,6 +261,7 @@ public sealed unsafe class NativeHost : IDisposable
 
     public void HideTray() => Invoke(() =>
     {
+        _trayWanted = false;
         if (!_trayVisible) return;
         var d = NewData();
         Shell_NotifyIconW(NIM_DELETE, ref d);
@@ -252,7 +276,11 @@ public sealed unsafe class NativeHost : IDisposable
         d.hIcon = _trayIcon;
         d.szTip = Trunc(_trayTooltip, 127);
         if (_trayVisible) Shell_NotifyIconW(NIM_MODIFY, ref d);
-        else _trayVisible = Shell_NotifyIconW(NIM_ADD, ref d);
+        else
+        {
+            _trayVisible = Shell_NotifyIconW(NIM_ADD, ref d);
+            if (_trayVisible) Log.Info("Tray icon added.");
+        }
     }
 
     private NOTIFYICONDATA NewData() => new()
@@ -326,6 +354,7 @@ public sealed unsafe class NativeHost : IDisposable
 
     public void Dispose()
     {
+        _trayRetryTimer?.Dispose();
         try
         {
             if (_hwnd != IntPtr.Zero)

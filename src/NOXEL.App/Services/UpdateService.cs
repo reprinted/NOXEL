@@ -51,7 +51,9 @@ public sealed class UpdateService
 
     public SemVer Current { get; }
     public InstallKind Kind { get; }
-    public string AssetName => Kind == InstallKind.Installed ? UpdateSource.InstallerAsset : UpdateSource.PortableAsset;
+    // An installed copy updates with NOXEL-Setup.exe, a portable one with NOXEL.exe.
+    public string AssetName => Kind == InstallKind.Portable ? UpdateSource.PortableAsset : UpdateSource.InstallerAsset;
+
     public ReleaseInfo? Latest { get; private set; }
     public UpdateCheckResult? LastResult { get; private set; }
     public bool Checking => _checking;
@@ -106,6 +108,7 @@ public sealed class UpdateService
 
     public void Start()
     {
+        CheckLastInstall();
         _firstCheck = _ui.CreateTimer();
         _firstCheck.Interval = TestMode ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(40);
         _firstCheck.IsRepeating = false;
@@ -127,7 +130,7 @@ public sealed class UpdateService
 
     // ------------------------------------------------------------ check
 
-    public async Task<UpdateCheckResult> CheckAsync(bool manual)
+    public async Task<UpdateCheckResult> CheckAsync(bool manual, bool quiet = false)
     {
         if (_checking) return LastResult ?? new UpdateCheckResult(UpdateCheckStatus.Error, null, "A check is already running.");
         _checking = true;
@@ -158,15 +161,22 @@ public sealed class UpdateService
             result = new(UpdateCheckStatus.Offline, null, "Couldn't reach GitHub. NOXEL works offline and will check again later.");
         }
         finally { _checking = false; }
+        return Finish(result, manual, quiet);
+    }
 
+    private UpdateCheckResult Finish(UpdateCheckResult result, bool manual, bool quiet = false)
+    {
         LastResult = result;
         if (result.Release is not null) Latest = result.Release;
+        // Offline or a GitHub error: look again in an hour instead of tomorrow.
+        if (_daily is not null && !manual) _daily.Interval = UpdateFlow.NextCheckAfter(result.Status);
         var s = _c.Settings;
         s.LastUpdateCheck = DateTimeOffset.Now;
         if (result.Release is not null) s.LatestKnownVersion = result.Release.Version.ToString();
         _c.SaveSoon();
         Log.Info($"Update check: {result.Status} {result.Message}");
 
+        if (quiet) { Raise(); return result; }   // "Update now" looked again and carries on by itself
         if (result.Status == UpdateCheckStatus.UpdateAvailable && result.Release is { } r)
         {
             if (ReadyVersion is { } rv && rv.CompareTo(r.Version) == 0 && Stage == DownloadStage.Ready) NotifyReady();
@@ -182,25 +192,55 @@ public sealed class UpdateService
         return result;
     }
 
+    private bool _installWhenReady;
+
+    /// <summary>
+    /// "Update now": one click. Looks on GitHub again (unless it just did) so it is always the newest release,
+    /// downloads and checks it, then hands over to the installer or portable updater; NOXEL closes and reopens.
+    /// An already verified download of that same version is installed straight away.
+    /// </summary>
+    public async Task UpdateNowAsync()
+    {
+        if (Stage is DownloadStage.Downloading or DownloadStage.Verifying) { _installWhenReady = true; return; }
+        if (UpdateFlow.ShouldLookAgain(_c.Settings.LastUpdateCheck, DateTimeOffset.Now))
+            await CheckAsync(manual: true, quiet: true);
+        if (LastResult?.Status != UpdateCheckStatus.UpdateAvailable || Latest is not { } newest)
+        {
+            _c.RaiseNotice(new Notice(LastResult?.Status == UpdateCheckStatus.UpToDate ? "You're up to date" : "Couldn't update",
+                LastResult?.Message ?? "Couldn't reach GitHub. Try again in a moment.",
+                LastResult?.Status == UpdateCheckStatus.UpToDate ? NoticeKind.Info : NoticeKind.Warning) { Key = "update" });
+            return;
+        }
+        if (Stage == DownloadStage.Ready && ReadyVersion is { } rv && rv.CompareTo(newest.Version) == 0)
+        {
+            _c.RequestInstallUpdate();
+            return;
+        }
+        _installWhenReady = true;
+        _c.RaiseNotice(new Notice($"Updating to NOXEL v{newest.Version}", "Downloading and checking it. NOXEL then closes, updates and reopens by itself. Your settings are kept.", NoticeKind.Info) { Key = "update" });
+        await DownloadAsync();
+    }
+
     private void NotifyAvailable(ReleaseInfo r)
     {
-        _c.RaiseNotice(new Notice($"NOXEL v{r.Version} available", "A new version of NOXEL is available.", NoticeKind.Info)
+        _c.RaiseNotice(new Notice($"NOXEL v{r.Version} available", "Update now downloads and checks it, then NOXEL closes, updates and reopens. Your settings are kept.", NoticeKind.Info)
         {
             Key = "update",
             Persistent = true,
             Actions = new[]
             {
-                new NoticeAction("Download", () => _ = DownloadAsync()),
+                new NoticeAction("Update now", () => _ = UpdateNowAsync()),
                 new NoticeAction("Later", () => { }),
                 new NoticeAction("View changes", () => _c.RequestReleaseNotes(), Closes: false),
             },
         });
-        if (App.IsMainWindowHidden) _c.Host?.ShowBalloon($"NOXEL v{r.Version} available", "Open NOXEL ▸ Settings ▸ Updates to download it.");
+        if (App.IsMainWindowHidden) _c.Host?.ShowBalloon($"NOXEL v{r.Version} available", "Open NOXEL and choose Update now.");
     }
 
     private void NotifyReady()
     {
-        _c.RaiseNotice(new Notice($"NOXEL v{ReadyVersion} is ready to install", "Downloaded and verified. NOXEL will close, update and reopen.", NoticeKind.Success)
+        var title = $"NOXEL v{ReadyVersion} is ready to install";
+        _c.RaiseNotice(new Notice(title, "Downloaded and verified. NOXEL will close, update and reopen.", NoticeKind.Success)
         {
             Key = "update",
             Persistent = true,
@@ -218,7 +258,7 @@ public sealed class UpdateService
     {
         var release = Latest;
         if (release is null || Stage == DownloadStage.Downloading) return;
-        _c.RaiseNotice(new Notice($"Downloading NOXEL v{release.Version}", "Progress is shown in Settings › Updates. You can keep using NOXEL.", NoticeKind.Info) { Key = "update" });
+        _c.RaiseNotice(new Notice($"Downloading NOXEL v{release.Version}", "Progress is shown on the Updates page. You can keep using NOXEL.", NoticeKind.Info) { Key = "update" });
         var asset = release.Asset(AssetName);
         if (asset is null) { Fail($"This release doesn't include {AssetName}. Download it manually from the releases page."); return; }
         if (asset.Size <= 0 || asset.Size > UpdateSource.MaxAssetBytes) { Fail("The release reports an invalid file size."); return; }
@@ -231,7 +271,8 @@ public sealed class UpdateService
         Received = 0; Total = asset.Size; BytesPerSecond = 0; ReadyPath = null;
         Raise();
 
-        var dir = Path.Combine(AppPaths.Root, "updates", release.Version.ToString());
+        var folder = release.Version.ToString();
+        var dir = Path.Combine(AppPaths.Root, "updates", folder);
         var final = Path.Combine(dir, asset.Name);
         var partial = final + ".partial";
         try
@@ -243,77 +284,167 @@ public sealed class UpdateService
                 return;
             }
             Directory.CreateDirectory(dir);
-            CleanOtherVersions(release.Version.ToString());
+            CleanOtherVersions(folder);
 
-            using var req = new HttpRequestMessage(HttpMethod.Get, asset.DownloadUrl);
-            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!UpdateSource.IsTrustedDownloadUri(resp.RequestMessage?.RequestUri, TestMode)) { Fail("The download was redirected to an unexpected host. Rejected."); return; }
-            resp.EnsureSuccessStatusCode();
-            if (resp.Content.Headers.ContentLength is { } len && len != asset.Size) { Fail("The server reported a different file size than the release. Rejected."); return; }
+            // Downloaded and verified before (NOXEL restarted, or an install didn't finish): checked again and reused.
+            if (TryUseDownloaded(final, asset, expected, release)) return;
 
-            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var tooLarge = false;
-            await using (var input = await resp.Content.ReadAsStreamAsync(ct))
-            await using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
+            // A dropped or stalled connection is retried a few times, continuing from the part already saved.
+            for (int attempt = 1; ; attempt++)
             {
-                var buffer = new byte[1 << 16];
-                var clock = Stopwatch.StartNew();
-                long lastBytes = 0; var lastTick = TimeSpan.Zero;
-                int n;
-                while ((n = await input.ReadAsync(buffer, ct)) > 0)
+                try
                 {
-                    if (Received + n > asset.Size) { tooLarge = true; break; }
-                    await output.WriteAsync(buffer.AsMemory(0, n), ct);
-                    sha.AppendData(buffer, 0, n);
-                    Received += n;
-                    if (clock.Elapsed - lastTick > TimeSpan.FromMilliseconds(250))
-                    {
-                        BytesPerSecond = (Received - lastBytes) / (clock.Elapsed - lastTick).TotalSeconds;
-                        lastBytes = Received; lastTick = clock.Elapsed;
-                        StageMessage = "Downloading";
-                        Raise();
-                    }
+                    await DownloadOnceAsync(asset, partial, ct);
+                    break;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested && UpdateFlow.IsTransient(ex) && UpdateFlow.DelayBefore(attempt + 1) is { } wait)
+                {
+                    Log.Warn($"Update download attempt {attempt} of {UpdateFlow.MaxAttempts}: {ex.GetType().Name}: {ex.Message}");
+                    BytesPerSecond = 0;
+                    StageMessage = UpdateFlow.RetryMessage(attempt + 1, wait);
+                    Raise();
+                    await Task.Delay(wait, ct);
                 }
             }
-
-            if (tooLarge) { Delete(partial); Fail("The download is larger than the release says. It was deleted and nothing was installed."); return; }
 
             Stage = DownloadStage.Verifying;
             StageMessage = "Verifying…";
             Raise();
-            if (Received != asset.Size) { Delete(partial); Fail("The download was incomplete. Nothing was installed; try again."); return; }
-            var actual = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+            if (new FileInfo(partial).Length != asset.Size) { Delete(partial); Fail("The download was incomplete. Nothing was installed; try again."); return; }
+            var actual = await Task.Run(() => HashFile(partial), ct);
             if (actual != expected) { Delete(partial); Fail("Checksum mismatch: the downloaded file doesn't match the release. It was deleted and will not run."); return; }
             var verdict = VerifyExecutable(partial, release.Version);
             if (verdict is not null) { Delete(partial); Fail(verdict); return; }
 
             File.Move(partial, final, overwrite: true);
-            ReadyPath = final;
-            ReadySha256 = actual;
-            ReadyVersion = release.Version;
-            Stage = DownloadStage.Ready;
-            StageMessage = $"Verified (SHA-256 {actual[..12]}…). Ready to install.";
-            Raise();
-            NotifyReady();
+            MarkReady(final, actual, release, $"Verified (SHA-256 {actual[..12]}…). Ready to install.");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             Delete(partial);
+            _installWhenReady = false;
             Stage = DownloadStage.None;
             StageMessage = "Download cancelled.";
             Raise();
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException)
+        catch (RejectedDownloadException ex)
         {
             Delete(partial);
-            Fail("The download failed: " + ex.Message.TrimEnd('.') + ". Try again later.");
+            Fail(ex.Message);
+        }
+        catch (Exception ex) when (UpdateFlow.IsTransient(ex))
+        {
+            // Out of attempts: keep what was saved, so the next try continues where this one stopped.
+            Log.Warn("Update download: " + ex);
+            Fail(UpdateFlow.Describe(ex) + " The part already downloaded is kept, so the next try continues from there.");
         }
         catch (Exception ex)
         {
-            // Anything unexpected must still end the download, or Settings would show "Downloading" forever.
+            // Anything else must still end the download, or the Updates page would show "Downloading" forever.
+            Log.Warn("Update download: " + ex);
             Delete(partial);
-            Fail("The download failed unexpectedly (" + ex.GetType().Name + "). Nothing was installed; try again later.");
+            Fail(UpdateFlow.Describe(ex));
         }
+    }
+
+    /// <summary>A download NOXEL refuses (wrong size, unexpected host). Not retried; the partial file is deleted.</summary>
+    private sealed class RejectedDownloadException(string message) : Exception(message);
+
+    /// <summary>One attempt: continues <paramref name="partial"/> where it stopped when the server allows it.</summary>
+    private async Task DownloadOnceAsync(ReleaseAsset asset, string partial, CancellationToken ct)
+    {
+        long offset = UpdateFlow.ResumeFrom(File.Exists(partial) ? new FileInfo(partial).Length : 0, asset.Size);
+        if (offset == 0) Delete(partial);
+        Received = offset;
+        StageMessage = offset > 0 ? "Continuing the download…" : "Downloading";
+        Raise();
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, asset.DownloadUrl);
+        if (offset > 0) req.Headers.Range = new RangeHeaderValue(offset, null);
+        var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        using (resp)
+        {
+            if (!UpdateSource.IsTrustedDownloadUri(resp.RequestMessage?.RequestUri, TestMode))
+                throw new RejectedDownloadException("The download was redirected to an unexpected host. Rejected.");
+            resp.EnsureSuccessStatusCode();
+            var range = resp.Content.Headers.ContentRange;
+            bool append = offset > 0 && UpdateFlow.ContinuesAt(resp.StatusCode, range?.From, range?.Length, offset, asset.Size);
+            if (!append) offset = 0;   // the server sent the whole file: start over
+            if (resp.Content.Headers.ContentLength is { } len && len != asset.Size - offset)
+                throw new RejectedDownloadException("The server reported a different file size than the release. Rejected.");
+            Received = offset;
+
+            await using var input = await resp.Content.ReadAsStreamAsync(ct);
+            await using var output = new FileStream(partial, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous);
+            using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var buffer = new byte[1 << 16];
+            var clock = Stopwatch.StartNew();
+            long lastBytes = Received; var lastTick = TimeSpan.Zero;
+            while (true)
+            {
+                int n;
+                stall.CancelAfter(UpdateFlow.StallTimeout);
+                try { n = await input.ReadAsync(buffer, stall.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                { throw new TimeoutException($"No data for {UpdateFlow.StallTimeout.TotalSeconds:0} s."); }
+                if (n == 0) break;
+                if (Received + n > asset.Size)
+                    throw new RejectedDownloadException("The download is larger than the release says. It was deleted and nothing was installed.");
+                await output.WriteAsync(buffer.AsMemory(0, n), ct);
+                Received += n;
+                if (clock.Elapsed - lastTick > TimeSpan.FromMilliseconds(250))
+                {
+                    double now = (Received - lastBytes) / (clock.Elapsed - lastTick).TotalSeconds;
+                    BytesPerSecond = BytesPerSecond <= 0 ? now : BytesPerSecond * 0.7 + now * 0.3;   // steadier "time left"
+                    lastBytes = Received; lastTick = clock.Elapsed;
+                    StageMessage = "Downloading";
+                    Raise();
+                }
+            }
+        }
+        if (Received != asset.Size) throw new TimeoutException("The connection closed before the whole file arrived.");
+    }
+
+    /// <summary>Uses an update downloaded earlier when it still checks out (same size, checksum and version).</summary>
+    private bool TryUseDownloaded(string final, ReleaseAsset asset, string expected, ReleaseInfo release)
+    {
+        try
+        {
+            if (!File.Exists(final)) return false;
+            if (new FileInfo(final).Length == asset.Size && HashFile(final) == expected
+                && VerifyExecutable(final, release.Version) is null)
+            {
+                Received = asset.Size;
+                MarkReady(final, expected, release, "Already downloaded and verified again. Ready to install.");
+                return true;
+            }
+            Delete(final);
+        }
+        catch (Exception ex) { Log.Warn("Update: couldn't reuse the earlier download: " + ex.Message); Delete(final); }
+        return false;
+    }
+
+    private void MarkReady(string path, string sha256, ReleaseInfo release, string message)
+    {
+        ReadyPath = path;
+        ReadySha256 = sha256;
+        ReadyVersion = release.Version;
+        BytesPerSecond = 0;
+        Stage = DownloadStage.Ready;
+        StageMessage = message;
+        Raise();
+        if (_installWhenReady)
+        {
+            _installWhenReady = false;
+            if (InstallBlocker() is null) { _c.RequestInstallUpdate(); return; }
+        }
+        NotifyReady();
+    }
+
+    private static string HashFile(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
     public void CancelDownload() => _downloadCts?.Cancel();
@@ -349,6 +480,7 @@ public sealed class UpdateService
 
     private void Fail(string message)
     {
+        _installWhenReady = false;
         Stage = DownloadStage.Failed;
         StageMessage = message;
         Log.Warn("Update: " + message);
@@ -368,6 +500,50 @@ public sealed class UpdateService
     }
 
     private static void Delete(string path) { try { File.Delete(path); } catch { } }
+
+    // ------------------------------------------------------------ did the last install finish?
+
+    private static string UpdatesDir => Path.Combine(AppPaths.Root, "updates");
+    private static string InstallAttemptPath => Path.Combine(UpdatesDir, "install-attempt.json");
+
+    private static void WriteInstallAttempt(InstallAttempt a)
+    {
+        try { Directory.CreateDirectory(UpdatesDir); File.WriteAllText(InstallAttemptPath, a.ToJson()); }
+        catch (Exception ex) { Log.Warn("Update: couldn't note the install attempt: " + ex.Message); }
+    }
+
+    /// <summary>On start: an install handed over last time that didn't leave NOXEL on the new version is reported.</summary>
+    private void CheckLastInstall()
+    {
+        InstallAttempt? attempt = null;
+        try { if (File.Exists(InstallAttemptPath)) attempt = InstallAttempt.FromJson(File.ReadAllText(InstallAttemptPath)); }
+        catch (Exception ex) { Log.Warn("Update: couldn't read the install note: " + ex.Message); }
+        if (attempt is null) { Delete(InstallAttemptPath); return; }
+        var outcome = attempt.Evaluate(Current, DateTimeOffset.Now);
+        Delete(InstallAttemptPath);
+        if (outcome != InstallAttempt.Outcome.NotFinished) return;
+        Log.Warn($"Update: the install of v{attempt.Version} didn't finish; still on v{Current}.");
+        bool installer = attempt.Kind == nameof(InstallKind.Installed);
+        _ui.TryEnqueue(() => _c.RaiseNotice(new Notice($"The update to v{attempt.Version} didn't finish",
+            $"NOXEL is still on v{Current}, and your settings and presets are kept. " +
+            (installer ? "The installer's log is in the updates folder." : "Windows may have blocked replacing NOXEL.exe.") +
+            " You can try again now.", NoticeKind.Warning)
+        {
+            Key = "update",
+            Persistent = true,
+            Actions = new[]
+            {
+                new NoticeAction("Try again", () => _ = RetryAfterFailedInstallAsync()),
+                new NoticeAction("Open folder", () => App.OpenFolder(UpdatesDir), Closes: false),
+            },
+        }));
+    }
+
+    private async Task RetryAfterFailedInstallAsync()
+    {
+        var r = await CheckAsync(manual: true);
+        if (r.Status == UpdateCheckStatus.UpdateAvailable && Stage is DownloadStage.None or DownloadStage.Failed) await DownloadAsync();
+    }
 
     // ------------------------------------------------------------ install
 
@@ -391,9 +567,11 @@ public sealed class UpdateService
             if (again != ReadySha256) { Delete(path); Stage = DownloadStage.Failed; Raise(); return "The downloaded file changed after verification. It was deleted."; }
         }
         _c.SaveNow();
+        // Read on the next start: if NOXEL then still runs the old version, the user is told the install didn't finish.
+        WriteInstallAttempt(new InstallAttempt(ReadyVersion?.ToString() ?? "", Kind.ToString(), DateTimeOffset.Now));
         try
         {
-            if (Kind == InstallKind.Installed)
+            if (Path.GetFileName(path).Equals(UpdateSource.InstallerAsset, StringComparison.OrdinalIgnoreCase))
             {
                 var log = Path.Combine(AppPaths.Root, "updates", "install.log");
                 Process.Start(new ProcessStartInfo(path, $"/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /RELAUNCH=1 /LOG=\"{log}\"") { UseShellExecute = true });
@@ -406,6 +584,7 @@ public sealed class UpdateService
         }
         catch (Exception ex)
         {
+            Delete(InstallAttemptPath);
             return "Couldn't start the update: " + ex.Message;
         }
         Log.Info($"Handing over to {Path.GetFileName(path)} v{ReadyVersion}");

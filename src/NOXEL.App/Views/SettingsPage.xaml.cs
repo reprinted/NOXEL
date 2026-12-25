@@ -301,8 +301,8 @@ public sealed partial class SettingsPage : Page
         bool smoothOk = ThemeService.SmoothScrollingAllowed(S);
         SmoothScrollSwitch.IsEnabled = smoothOk;
         SmoothScrollRow.Description = smoothOk
-            ? "Use fluid scrolling and gentle momentum throughout NOXEL."
-            : "Unavailable while reduced motion applies; scrolling stays standard. Touchpad and keyboard scrolling always work.";
+            ? "On: the mouse wheel glides pages smoothly. Off: each wheel step moves the page at once."
+            : "Unavailable while reduced motion applies; each wheel step moves the page at once. Touchpad and keyboard scrolling always work.";
         IntroSwitch.IsEnabled = !S.ReducedMotion;
         IntroRow.Description = ThemeService.IntroStatus(S);
         SystemMotionRow.Description = systemOff

@@ -95,7 +95,7 @@ These are limits of Windows and graphics drivers, not bugs NOXEL hides. Each one
   repository. Until NOXEL is code-signed, the protection is the GitHub account itself (keep two-factor sign-in on).
   `UpdateService.RequiredSigner` is ready to require an Authenticode publisher once a certificate exists.
 * Releases without a SHA-256 checksum are never installed; NOXEL says so and links the release page.
-* Installs need a click (Install now / Install update), also in "Automatically download" mode, and are refused while
+* Installs need a click (Update now / Install now), also in "Automatically download" mode, and are refused while
   a display change waits for Keep / Revert.
 * GitHub allows 60 unauthenticated API requests per hour per IP address. NOXEL checks once at start and once a day,
   and reports "GitHub is limiting requests" if the limit is hit (for example on a shared network).

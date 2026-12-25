@@ -3,6 +3,47 @@
 `scripts/release.ps1` copies the section for the version being released into the GitHub release, so each version
 needs a `## x.y.z` section here before it can be released.
 
+## 1.3.1
+
+**Downloads**
+* `NOXEL-Setup.exe` — Installer (recommended) for Windows x64.
+* `NOXEL.exe` — Portable Version (no installation required), self-contained Windows x64 app.
+* `NOXEL-source.zip` — Matching source code and build instructions (GPL-3.0-only).
+
+### Fixes
+* **"NOXEL couldn't start. Native host did not respond":** when Windows is busy at sign-in, NOXEL no longer stops.
+  It starts anyway and finishes setting up the tray icon, shortcuts and color support in the background as soon as
+  Windows answers.
+* **Color Studio resets:** resetting a control, double-clicking it, Reset all and curve resets go back to the active
+  preset's values (for example Cinema), not to the defaults.
+* **Smooth scrolling:** turning it off now really gives plain, instant mouse-wheel scrolling.
+
+### Easier updates
+* **One "Update now" button:** NOXEL looks for the newest version again, downloads it, checks it, then closes,
+  updates and reopens by itself. No separate Download and Install steps and no second question.
+* **Downloads that get cut off continue:** a dropped or stalled connection is retried up to four times, continuing
+  where it stopped, and the part already downloaded is kept if it still fails.
+* **Clearer messages** for being offline, GitHub being busy, a full disk or a folder NOXEL can't write to, and the
+  Updates page shows the time left.
+* **An update downloaded earlier is reused** after a restart instead of being downloaded again.
+* **An install that didn't finish is reported** the next time NOXEL starts, with Try again and Open folder.
+* After being offline, NOXEL looks for updates again within an hour instead of the next day.
+* Updates still come only from the official releases on GitHub and are installed only after the size, SHA-256
+  checksum and version match.
+
+### Simpler installer
+* **Fewer pages:** one page with the desktop shortcut option and Install, then Finish with Launch NOXEL ticked.
+  No license page (the GPL needs no acceptance; LICENSE.txt is still installed), no "for me or all users" question
+  and no folder page. `/ALLUSERS` and `/DIR=` still work from the command line, and an existing copy is updated
+  where it is.
+* **NOXEL open while installing:** Setup offers to close it (colors go back to normal and settings are saved), then
+  opens it again. NOXEL 1.3.0 and older still need Exit from the tray icon first; Setup then continues with Retry.
+* **An older installer can't replace a newer NOXEL:** it explains and points to the latest release instead.
+
+### Known limitations
+Unchanged from 1.3.0; see [docs/KNOWN-LIMITATIONS.md](https://github.com/reprinted/NOXEL/blob/main/docs/KNOWN-LIMITATIONS.md).
+Not code-signed.
+
 ## 1.3.0
 
 **Downloads**

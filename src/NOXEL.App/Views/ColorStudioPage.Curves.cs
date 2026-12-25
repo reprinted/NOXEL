@@ -42,6 +42,12 @@ public sealed partial class ColorStudioPage
     }
 
     private static Curve ChannelCurve(ToneCurves t, int ch) => ch switch { 0 => t.Master, 1 => t.Red, 2 => t.Green, _ => t.Blue };
+
+    /// <summary>The curves a reset goes back to: the active preset's, or straight lines when it has none.</summary>
+    private ToneCurves ResetCurves => Noxel.Core.Presets.PresetReset.Target(_c.ActivePreset).Curves ?? ToneCurves.Identity;
+    private static bool SameCurve(Curve a, Curve b) => a.Points.SequenceEqual(b.Points);
+    private static bool SameCurves(ToneCurves a, ToneCurves b) =>
+        SameCurve(a.Master, b.Master) && SameCurve(a.Red, b.Red) && SameCurve(a.Green, b.Green) && SameCurve(a.Blue, b.Blue);
     private static ToneCurves WithChannel(ToneCurves t, int ch, Curve c) => ch switch
     {
         0 => t with { Master = c }, 1 => t with { Red = c }, 2 => t with { Green = c }, _ => t with { Blue = c },
@@ -58,8 +64,8 @@ public sealed partial class ColorStudioPage
         bool usable = CurveBlockedReason() is null;
         CurveFocus.IsEnabled = usable;
         CurveFrame.Opacity = usable ? 1 : 0.6;
-        CurveResetChannel.IsEnabled = usable && !ChannelCurve(_pending.Curves, _curveCh).IsIdentity;
-        CurveResetAll.IsEnabled = usable && !_pending.Curves.IsIdentity;
+        CurveResetChannel.IsEnabled = usable && !SameCurve(ChannelCurve(_pending.Curves, _curveCh), ChannelCurve(ResetCurves, _curveCh));
+        CurveResetAll.IsEnabled = usable && !SameCurves(_pending.Curves, ResetCurves);
         foreach (var (rb, ch) in new[] { (CurveMaster, 0), (CurveRed, 1), (CurveGreen, 2), (CurveBlue, 3) })
             rb.Content = ChannelCurve(_pending.Curves, ch).IsIdentity ? CurveChannelNames[ch] : CurveChannelNames[ch] + " •";
         UpdateCurveInfo();
@@ -113,8 +119,8 @@ public sealed partial class ColorStudioPage
         _pending = _pending with { Curves = WithChannel(_pending.Curves, _curveCh, curve) };
         LookSummary.Text = SummaryWithLut(_pending);
         MarkEdited();
-        CurveResetChannel.IsEnabled = !curve.IsIdentity;
-        CurveResetAll.IsEnabled = !_pending.Curves.IsIdentity;
+        CurveResetChannel.IsEnabled = !SameCurve(curve, ChannelCurve(ResetCurves, _curveCh));
+        CurveResetAll.IsEnabled = !SameCurves(_pending.Curves, ResetCurves);
         UpdateCurveInfo();
         DrawCurves();
     }
@@ -336,15 +342,15 @@ public sealed partial class ColorStudioPage
 
     private void OnCurveResetChannel(object sender, RoutedEventArgs e)
     {
-        _curvePts = Curve.Identity.Points.ToList();
+        _curvePts = ChannelCurve(ResetCurves, _curveCh).Points.ToList();
         _curveSel = -1;
         CommitCurve();
     }
 
     private void OnCurveResetAll(object sender, RoutedEventArgs e)
     {
-        _pending = _pending with { Curves = ToneCurves.Identity };
-        _curvePts = Curve.Identity.Points.ToList();
+        _pending = _pending with { Curves = ResetCurves };
+        _curvePts = ChannelCurve(ResetCurves, _curveCh).Points.ToList();
         _curveSel = -1;
         LookSummary.Text = SummaryWithLut(_pending);
         MarkEdited();

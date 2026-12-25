@@ -42,13 +42,24 @@ public sealed class ColorService
 
     public ColorService(NativeHost host) { _host = host; }
 
+    /// <summary>True when the last matrix probe timed out (Windows still busy starting): the app tries again later.</summary>
+    public bool MatrixProbeTimedOut { get; private set; }
+
+    private (bool Ok, string Reason) ProbeMatrix()
+    {
+        var r = StartupSteps.TryRun("color effect probe", () => _host.Invoke(() => _matrix.Probe()),
+            (false, StartupSteps.ColorEffectBusy), out bool timedOut);
+        MatrixProbeTimedOut = timedOut;
+        return r;
+    }
+
     public void Initialize(IReadOnlyList<MonitorInfo> monitors)
     {
         _devices = monitors.Where(m => m.IsActive && m.DeviceName.Length > 0).Select(m => m.DeviceName).ToList();
         RecoverFromJournal();
         bool vib = false;
         try { vib = _vibrance.Initialize(); } catch (Exception ex) { Log.Error("NVAPI init", ex); }
-        var (matOk, matReason) = _host.Invoke(() => _matrix.Probe());
+        var (matOk, matReason) = ProbeMatrix();
         var (rampOk, rampReason) = ProbeRamp(monitors);
         if (rampOk) _ramp.CaptureOriginals(_devices);
         (_vibOk, _matOk, _matReason, _rampOk, _rampReason) = (vib, matOk, matReason, rampOk, rampReason);
@@ -77,7 +88,7 @@ public sealed class ColorService
     public void Reprobe(IReadOnlyList<MonitorInfo> monitors)
     {
         _devices = monitors.Where(m => m.IsActive && m.DeviceName.Length > 0).Select(m => m.DeviceName).ToList();
-        if (!_matrix.IsApplied) (_matOk, _matReason) = _host.Invoke(() => _matrix.Probe());
+        if (!_matrix.IsApplied) (_matOk, _matReason) = ProbeMatrix();
         (_rampOk, _rampReason) = ProbeRamp(monitors);
         if (!_vibOk) { try { _vibOk = _vibrance.Initialize(); } catch { } }
         Capabilities = BuildCaps(monitors, _vibOk, _matOk, _matReason, _rampOk, _rampReason);
@@ -107,7 +118,8 @@ public sealed class ColorService
 
         if (caps.MatrixAvailable)
         {
-            var err = _host.Invoke(() => _matrix.Apply(s, lut));
+            var err = StartupSteps.TryRun("color effect", () => _host.Invoke(() => _matrix.Apply(s, lut)),
+                "Windows' full-screen color effect didn't answer in time. NOXEL will try again.", out _);
             if (err is not null) result.Problems.Add(err);
         }
         else if (!s.MatrixIsIdentity || lut is not null) result.Problems.Add("Saturation/brightness/contrast/temperature/LUT: " + caps.MatrixReason);

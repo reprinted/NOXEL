@@ -183,7 +183,14 @@ public sealed partial class NoxelController
         Host.TrayMenuProvider = () => _traySnapshot;
         Host.TrayMenuRequested += (x, y) => Ui.TryEnqueue(() => OnTrayMenuRequested(x, y));
 
-        Hotkeys.RegisterAll();
+        // Right after Windows starts, the native host thread can be busy for a while: put these off instead of failing.
+        if (!StartupSteps.TryRun("hotkeys", Hotkeys.RegisterAll)) RetryLater("hotkeys", () => Hotkeys.RegisterAll());
+        if (Color.MatrixProbeTimedOut) RetryLater("color effect", () =>
+        {
+            Color.Reprobe(Monitors);
+            if (Color.MatrixProbeTimedOut) throw new TimeoutException("Windows' color effect is still busy.");
+            ColorCapsChanged();
+        });
         Updates = new UpdateService(this);
         Updates.Start();
         Host.ShowTray(Path.Combine(AppContext.BaseDirectory, "Assets", "noxel.ico"), "NOXEL");
@@ -356,6 +363,37 @@ public sealed partial class NoxelController
     }
 
     public void ToggleColor() => SetColorEnabled(!Settings.ColorEnabled);
+
+    /// <summary>The color effect answered after a put-off startup probe: apply the look with it and refresh the UI.</summary>
+    private void ColorCapsChanged()
+    {
+        if (Settings.ColorEnabled) ApplyLook(Settings.WorkingColor);
+        ColorChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Retries a startup step that timed out because the native host thread was still busy (right after Windows
+    /// starts). Waits off the UI thread until the host answers again, then runs the step on the UI thread.
+    /// </summary>
+    private void RetryLater(string name, Action step)
+    {
+        _ = Task.Run(async () =>
+        {
+            foreach (var wait in StartupSteps.RetryDelays)
+            {
+                await Task.Delay(wait);
+                if (!StartupSteps.TryRun(name + " (host check)", () => Host.Invoke(() => true))) continue;
+                var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!Ui.TryEnqueue(() =>
+                {
+                    try { done.SetResult(StartupSteps.TryRun(name, step)); }
+                    catch (Exception ex) { Log.Error("Startup retry: " + name, ex); done.SetResult(true); }
+                })) return;
+                if (await done.Task) { Log.Info($"Startup: {name} done on a retry."); return; }
+            }
+            Log.Info($"Startup: {name} still not done after retrying for a few minutes.");
+        });
+    }
 
     public void RetryColorEngines()
     {

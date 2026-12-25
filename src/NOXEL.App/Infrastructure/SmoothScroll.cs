@@ -18,10 +18,11 @@ namespace Noxel.App.Infrastructure;
 /// NOXEL's smooth scrolling for page ScrollViews.
 ///
 /// Measured behaviour that shaped this design: WinUI's ScrollView already animates mouse-wheel input itself
-/// (a short ~150 ms glide) and handles it on the compositor, before XAML sees any pointer event. So:
-///  • Smooth scrolling OFF → the ScrollView is left completely native.
-///  • Smooth scrolling ON  → the ScrollView ignores mouse-wheel input (IgnoredInputKinds = MouseWheel) and NOXEL
-///    scrolls instead: each full wheel notch retargets one eased glide (180–320 ms, ease-out) that the compositor
+/// (a short ~150 ms glide) and handles it on the compositor, before XAML sees any pointer event. Leaving it native
+/// therefore still glides, so the ScrollView always ignores mouse-wheel input (IgnoredInputKinds = MouseWheel) and
+/// NOXEL scrolls instead (the step itself is worked out by Core's WheelScrolling):
+///  • Smooth scrolling OFF (or reduced motion) → each wheel step jumps at once, with no animation.
+///  • Smooth scrolling ON → each full wheel notch retargets one eased glide (180–320 ms, ease-out) that the compositor
 ///    runs on the ScrollView's InteractionTracker — no timers or per-frame UI-thread work. Notches that arrive
 ///    mid-glide extend the target; reversing direction restarts from the current position so it never feels floaty.
 ///    High-resolution wheel deltas (smaller than a notch — what precision touchpads and free-spinning wheels send)
@@ -72,8 +73,8 @@ public static class SmoothScroll
         foreach (var (sv, _) in States) Configure(sv);
     }
 
-    private static void Configure(ScrollView sv) =>
-        sv.IgnoredInputKinds = Active ? ScrollingInputKinds.MouseWheel : ScrollingInputKinds.None;
+    // Always NOXEL's own wheel handling: WinUI's native wheel scrolling glides even with smooth scrolling off.
+    private static void Configure(ScrollView sv) => sv.IgnoredInputKinds = ScrollingInputKinds.MouseWheel;
 
     private static double PixelsPerNotch()
     {
@@ -87,32 +88,21 @@ public static class SmoothScroll
     private static void OnWheel(object sender, PointerRoutedEventArgs e)
     {
         if (sender is not ScrollView sv || !States.TryGetValue(sv, out var st)) return;
-        if (sv.IgnoredInputKinds != ScrollingInputKinds.MouseWheel) return; // native mode: ScrollView handles it
+        if (sv.IgnoredInputKinds != ScrollingInputKinds.MouseWheel) return;
         var pt = e.GetCurrentPoint(sv);
         if (pt.Properties.IsHorizontalMouseWheel) return;
         if (ConsumedInside(e.OriginalSource as DependencyObject, sv, e.Handled)) return;
 
         int delta = pt.Properties.MouseWheelDelta;
         if (delta == 0 || sv.ScrollableHeight <= 0) return;
-        int dir = delta > 0 ? -1 : 1;
-        double pixels = PixelsPerNotch() * Math.Abs(delta) / 120.0;
         e.Handled = true;
 
-        if (Math.Abs(delta) % 120 != 0)
-        {
-            // High-resolution input (precision touchpad / free-spin wheel): follow the finger exactly.
-            st.Target = double.NaN; st.Direction = 0;
-            st.CorrelationId = sv.ScrollTo(sv.HorizontalOffset, Math.Clamp(sv.VerticalOffset + dir * pixels, 0, sv.ScrollableHeight),
-                new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
-            return;
-        }
-
-        double from = double.IsNaN(st.Target) || st.Direction != dir ? sv.VerticalOffset : st.Target;
-        double target = Math.Clamp(from + dir * pixels, 0, sv.ScrollableHeight);
-        st.Target = target;
-        st.Direction = dir;
-        st.CorrelationId = sv.ScrollTo(sv.HorizontalOffset, target,
-            new ScrollingScrollOptions(ScrollingAnimationMode.Enabled, ScrollingSnapPointsMode.Ignore));
+        var step = Noxel.Core.Infrastructure.WheelScrolling.Next(Active, delta, sv.VerticalOffset, sv.ScrollableHeight,
+            PixelsPerNotch(), st.Target, st.Direction);
+        st.Target = step.Animate ? step.Target : double.NaN;
+        st.Direction = step.Direction;
+        st.CorrelationId = sv.ScrollTo(sv.HorizontalOffset, step.Target,
+            new ScrollingScrollOptions(step.Animate ? ScrollingAnimationMode.Enabled : ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
     }
 
     /// <summary>NOXEL's eased curve for its own wheel glides.</summary>
